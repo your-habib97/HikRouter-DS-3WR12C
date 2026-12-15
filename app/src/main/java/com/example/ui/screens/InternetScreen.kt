@@ -12,24 +12,36 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LockReset
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,12 +54,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.model.LanCfgDto
 import com.example.data.model.WanAdvCfgDto
 import com.example.data.model.WanBasicCfgDto
 import com.example.ui.RouterUiState
 import com.example.ui.components.SpeedTestCard
+import com.example.ui.components.TelemetryKeyValueRow
+import com.example.ui.theme.AmberUpload
+import com.example.ui.theme.CyanTelemetry
+import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.MonoDataStyle
+import com.example.util.RouterFormatters
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -57,11 +75,18 @@ fun InternetScreen(
   onStopSpeedTest: () -> Unit,
   onSaveWan: (WanBasicCfgDto, WanAdvCfgDto) -> Unit,
   onSaveLan: (LanCfgDto) -> Unit,
+  onCheckFirmware: () -> Unit,
+  onPollingIntervalChange: (Int) -> Unit,
+  onChangePassword: (oldPwd: String, newPwd: String) -> Unit,
+  onEditSavedCredentials: () -> Unit,
 ) {
   val wan = uiState.wan
+  val status = uiState.status
+  val sysTools = uiState.sysTools
   val baseWan = wan?.wanBasicCfg ?: WanBasicCfgDto()
   val baseAdv = wan?.wanAdvCfg ?: WanAdvCfgDto()
   val baseLan = wan?.lanCfg ?: LanCfgDto()
+  var showPasswordDialog by remember { mutableStateOf(false) }
 
   var wanType by remember(baseWan) { mutableStateOf(baseWan.wanType.ifBlank { "pppoe" }) }
   var pppoeUser by remember(baseWan) { mutableStateOf(baseWan.wanPPPoEUser) }
@@ -84,6 +109,16 @@ fun InternetScreen(
   var dhcpEn by remember(baseLan) { mutableStateOf(baseLan.dhcpEn == "true") }
   var dhcpStart by remember(baseLan) { mutableStateOf(baseLan.lanDhcpStartIP) }
   var dhcpEnd by remember(baseLan) { mutableStateOf(baseLan.lanDhcpEndIP) }
+
+  if (showPasswordDialog) {
+    ChangeRouterPasswordDialog(
+      onDismiss = { showPasswordDialog = false },
+      onConfirm = { oldPwd, newPwd ->
+        onChangePassword(oldPwd, newPwd)
+        showPasswordDialog = false
+      },
+    )
+  }
 
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
@@ -387,5 +422,222 @@ fun InternetScreen(
         }
       }
     }
+
+    // Firmware, Auto Maintenance & System Info Card
+    item {
+      val sysTime = sysTools?.sysTime ?: status?.sysTime
+      val sysInfo = sysTools?.systemInfo ?: status?.systemInfo
+      val inetStatus = wan?.internetStatus ?: status?.internetStatus
+      val firmwareVer =
+        sysTools?.softWare?.softVersion?.ifBlank { sysInfo?.softVersion.orEmpty() }
+          ?: sysInfo?.softVersion.orEmpty()
+      val hasUpdate =
+        sysTools?.hasNewSoftVersion?.hasNewSoftVersion.equals("true", ignoreCase = true) ||
+          status?.hasNewSoftVersion?.hasNewSoftVersion.equals("true", ignoreCase = true)
+      val autoMaintEnabled =
+        sysTools?.softWare?.autoMaintenanceEn.equals("true", ignoreCase = true)
+      val wanConnected =
+        RouterFormatters.isWanOnline(
+          wanConnectStatus = inetStatus?.wanConnectStatus.orEmpty(),
+          internetState = sysTime?.internetState,
+          wanIp = sysInfo?.statusWanIP,
+        )
+      val wanStatusLabel =
+        RouterFormatters.decodeWanStatusLabel(
+          wanConnectStatus = inetStatus?.wanConnectStatus.orEmpty(),
+          internetState = sysTime?.internetState,
+          wanIp = sysInfo?.statusWanIP,
+        )
+      val timeSyncLabel =
+        if (sysTime?.internetState.equals("true", ignoreCase = true)) {
+          "Synced with internet"
+        } else {
+          sysTime?.sysTimeSntpType?.replaceFirstChar { it.uppercase() }.orEmpty().ifBlank { "Manual" }
+        }
+
+      Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+              Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+              Spacer(Modifier.width(8.dp))
+              Text("Firmware & System Info", style = MaterialTheme.typography.titleMedium)
+            }
+            FilledTonalButton(
+              onClick = onCheckFirmware,
+              enabled = !uiState.isCheckingFirmware,
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+              modifier = Modifier.height(36.dp).testTag("check_firmware_button"),
+            ) {
+              if (uiState.isCheckingFirmware) {
+                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+              } else {
+                Icon(Icons.Filled.Refresh, contentDescription = "Check firmware update", modifier = Modifier.size(15.dp))
+              }
+              Spacer(Modifier.width(4.dp))
+              Text(if (uiState.isCheckingFirmware) "Checking" else "Check", maxLines = 1, softWrap = false)
+            }
+          }
+          Spacer(Modifier.height(6.dp))
+          TelemetryKeyValueRow("Firmware", firmwareVer.ifBlank { "—" })
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+          TelemetryKeyValueRow(
+            label = "Firmware Status",
+            value = if (hasUpdate) "Update Available" else "Up to Date",
+            valueColor = if (hasUpdate) AmberUpload else EmeraldOnline,
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+          TelemetryKeyValueRow(
+            label = "Auto Maintenance",
+            value = if (autoMaintEnabled) "Enabled (02:00–05:30)" else "Disabled",
+            valueColor = if (autoMaintEnabled) EmeraldOnline else MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          Text(
+            text = "Auto-reboots once during 2:00–5:30 AM when rate < 3 KB/s",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 6.dp),
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+          TelemetryKeyValueRow(
+            label = "System Status",
+            value = wanStatusLabel,
+            valueColor = if (wanConnected) EmeraldOnline else AmberUpload,
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+          TelemetryKeyValueRow("Router Clock", sysTime?.sysTimecurrentTime.orEmpty().ifBlank { "—" })
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+          TelemetryKeyValueRow(
+            label = "Time Zone",
+            value = RouterFormatters.formatTimeZone(sysTime?.sysTimeZone.orEmpty()),
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+          TelemetryKeyValueRow("Time Sync", timeSyncLabel)
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+          TelemetryKeyValueRow(
+            label = "IPv6 Module",
+            value = sysTools?.productInfo?.hasIpv6Module ?: "—",
+            valueColor =
+              if (sysTools?.productInfo?.hasIpv6Module == "true") CyanTelemetry
+              else MaterialTheme.colorScheme.onSurface,
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+          TelemetryKeyValueRow("Gigabit PHY", sysTools?.productInfo?.is_1000M ?: "—")
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+          TelemetryKeyValueRow("HikRouter App", "${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})")
+        }
+      }
+    }
+
+    // Router Admin & App Polling Settings Card
+    item {
+      Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text("Router Admin & App", style = MaterialTheme.typography.titleMedium)
+          }
+
+          Text("Live Polling Interval", style = MaterialTheme.typography.labelMedium)
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            listOf(2, 3, 5, 10).forEach { sec ->
+              FilterChip(
+                selected = uiState.userPrefs.pollingIntervalSec == sec,
+                onClick = { onPollingIntervalChange(sec) },
+                label = { Text("${sec}s", maxLines = 1, softWrap = false) },
+              )
+            }
+          }
+
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(
+              onClick = { showPasswordDialog = true },
+              modifier = Modifier.weight(1f).height(48.dp).testTag("change_admin_pwd_button"),
+            ) {
+              Icon(Icons.Filled.LockReset, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(5.dp))
+              Text("Router Pwd", maxLines = 1, softWrap = false)
+            }
+
+            OutlinedButton(
+              onClick = onEditSavedCredentials,
+              modifier = Modifier.weight(1f).height(48.dp).testTag("edit_saved_gateway_pwd_button"),
+            ) {
+              Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(5.dp))
+              Text("App Login", maxLines = 1, softWrap = false)
+            }
+          }
+        }
+      }
+    }
   }
+}
+
+@Composable
+private fun ChangeRouterPasswordDialog(
+  onDismiss: () -> Unit,
+  onConfirm: (oldPwd: String, newPwd: String) -> Unit,
+) {
+  var oldPwd by remember { mutableStateOf("") }
+  var newPwd by remember { mutableStateOf("") }
+  var confirmPwd by remember { mutableStateOf("") }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Update Router Password") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+          value = oldPwd,
+          onValueChange = { oldPwd = it },
+          label = { Text("Current Password") },
+          singleLine = true,
+          visualTransformation = PasswordVisualTransformation(),
+        )
+        OutlinedTextField(
+          value = newPwd,
+          onValueChange = { newPwd = it },
+          label = { Text("New Password") },
+          singleLine = true,
+          visualTransformation = PasswordVisualTransformation(),
+        )
+        OutlinedTextField(
+          value = confirmPwd,
+          onValueChange = { confirmPwd = it },
+          label = { Text("Confirm New Password") },
+          singleLine = true,
+          visualTransformation = PasswordVisualTransformation(),
+          isError = confirmPwd.isNotEmpty() && newPwd != confirmPwd,
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onConfirm(oldPwd, newPwd) },
+        enabled = oldPwd.isNotEmpty() && newPwd.length >= 4 && newPwd == confirmPwd,
+      ) {
+        Text("Update")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel") }
+    },
+  )
 }

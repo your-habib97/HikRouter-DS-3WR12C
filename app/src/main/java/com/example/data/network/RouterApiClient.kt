@@ -169,11 +169,11 @@ class RouterApiClient {
       }
     }
 
-  suspend fun getStatus(): StatusResponse =
+  suspend fun getStatus(checkNewFirmware: Boolean = false): StatusResponse =
     getJson(
       endpoint = "/goform/getStatus",
       query =
-        "sysmanage_get_NewSoftVersion=false&modules=internetStatus,deviceStatistics,systemInfo,wanAdvCfg,wifiRelay,wifiBasicCfg,sysTime,isWifiClients",
+        "sysmanage_get_NewSoftVersion=$checkNewFirmware&modules=internetStatus,deviceStatistics,systemInfo,wanAdvCfg,wifiRelay,wifiBasicCfg,sysTime,isWifiClients",
     )
 
   suspend fun getQos(): QosResponse =
@@ -199,7 +199,7 @@ class RouterApiClient {
     getJson(
       endpoint = "/goform/getSysTools",
       query =
-        "modules=loginAuth,wanAdvCfg,lanCfg,softWare,wifiRelay,sysTime,remoteWeb,isWifiClients,systemInfo,hasNewSoftVersion,productInfo",
+        "modules=loginAuth,wanAdvCfg,lanCfg,softWare,wifiRelay,sysTime,isWifiClients,systemInfo,hasNewSoftVersion,productInfo",
     )
 
   suspend fun getPowerSave(): PowerSaveResponse =
@@ -220,27 +220,6 @@ class RouterApiClient {
         throw SessionExpiredException()
       }
       parsed
-    }
-
-  suspend fun sendRawRequest(
-    method: String,
-    path: String,
-    formParams: Map<String, String> = emptyMap(),
-  ): String =
-    withContext(Dispatchers.IO) {
-      val cleanPath = if (path.startsWith("/")) path else "/$path"
-      val url =
-        if (method.equals("GET", ignoreCase = true)) {
-          val sep = if (cleanPath.contains("?")) "&" else "?"
-          "$baseUrl$cleanPath${sep}${System.currentTimeMillis()}"
-        } else {
-          "$baseUrl$cleanPath"
-        }
-      if (method.equals("GET", ignoreCase = true)) {
-        executeGet(url)
-      } else {
-        executePost(url, formParams, referer = "$baseUrl/index.html")
-      }
     }
 
   private suspend inline fun <reified T> getJson(endpoint: String, query: String): T =

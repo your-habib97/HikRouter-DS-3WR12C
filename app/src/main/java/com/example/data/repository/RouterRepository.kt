@@ -5,7 +5,6 @@ import com.example.data.model.LanCfgDto
 import com.example.data.model.OnlineDeviceDto
 import com.example.data.model.PowerSaveResponse
 import com.example.data.model.QosResponse
-import com.example.data.model.RemoteWebDto
 import com.example.data.model.RouterActionResponse
 import com.example.data.model.StatusResponse
 import com.example.data.model.SysToolsResponse
@@ -59,8 +58,8 @@ class RouterRepository(private val apiClient: RouterApiClient) {
     return if (_isDemoMode.value) true else apiClient.makeAlive()
   }
 
-  suspend fun fetchStatus(): StatusResponse {
-    return if (_isDemoMode.value) demoProvider.getStatus() else apiClient.getStatus()
+  suspend fun fetchStatus(checkNewFirmware: Boolean = false): StatusResponse {
+    return if (_isDemoMode.value) demoProvider.getStatus() else apiClient.getStatus(checkNewFirmware)
   }
 
   suspend fun fetchQos(): QosResponse {
@@ -240,22 +239,6 @@ class RouterRepository(private val apiClient: RouterApiClient) {
     return apiClient.postForm("/goform/setSysTools", params)
   }
 
-  suspend fun saveRemoteWeb(remoteWeb: RemoteWebDto): RouterActionResponse {
-    if (_isDemoMode.value) {
-      demoProvider.updateRemoteWeb(remoteWeb)
-      return RouterActionResponse(errCode = 0)
-    }
-    val params =
-      mapOf(
-        "module1" to "remoteWeb",
-        "remoteWebEn" to remoteWeb.remoteWebEn,
-        "remoteWebType" to remoteWeb.remoteWebType,
-        "remoteWebIP" to remoteWeb.remoteWebIP,
-        "remoteWebPort" to remoteWeb.remoteWebPort,
-      )
-    return apiClient.postForm("/goform/setSysTools", params)
-  }
-
   suspend fun changeAdminPassword(oldPwd: String, newPwd: String): RouterActionResponse {
     if (_isDemoMode.value) {
       demoProvider.recordDemoLog("POST", "/goform/setSysTools", "module1=loginAuth&sysPwd=***")
@@ -276,17 +259,5 @@ class RouterRepository(private val apiClient: RouterApiClient) {
       return RouterActionResponse(errCode = 100)
     }
     return apiClient.postForm("/goform/setSysTools", mapOf("action" to "reboot"))
-  }
-
-  suspend fun sendRawApi(
-    method: String,
-    path: String,
-    params: Map<String, String>,
-  ): String {
-    if (_isDemoMode.value) {
-      demoProvider.recordDemoLog(method, path, params.entries.joinToString("&") { "${it.key}=${it.value}" })
-      return "{\n  \"demoMode\": true,\n  \"endpoint\": \"$path\",\n  \"errCode\": 0\n}"
-    }
-    return apiClient.sendRawRequest(method, path, params)
   }
 }

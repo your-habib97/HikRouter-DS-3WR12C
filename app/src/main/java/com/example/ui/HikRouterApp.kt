@@ -13,12 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Language
@@ -56,7 +54,6 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DevicesScreen
 import com.example.ui.screens.InternetScreen
 import com.example.ui.screens.RouterConnectionGateScreen
-import com.example.ui.screens.SystemToolsScreen
 import com.example.ui.screens.WifiScreen
 import com.example.ui.theme.HikRouterTheme
 import com.example.ui.theme.PlusJakartaSansFontFamily
@@ -66,7 +63,6 @@ object RouterRoutes {
   const val DEVICES = "devices"
   const val WIFI = "wifi"
   const val INTERNET = "internet"
-  const val TOOLS = "tools"
 }
 
 private data class NavTab(
@@ -82,7 +78,6 @@ private val RouterTabs =
     NavTab(RouterRoutes.DEVICES, "Devices", Icons.Filled.Devices, Icons.Outlined.Devices),
     NavTab(RouterRoutes.WIFI, "Wi-Fi", Icons.Filled.Wifi, Icons.Outlined.Wifi),
     NavTab(RouterRoutes.INTERNET, "Internet", Icons.Filled.Language, Icons.Outlined.Language),
-    NavTab(RouterRoutes.TOOLS, "Tools", Icons.Filled.Build, Icons.Outlined.Build),
   )
 
 @Composable
@@ -233,18 +228,10 @@ fun HikRouterApp(viewModel: RouterViewModel) {
                       onStopSpeedTest = viewModel::stopSpeedTest,
                       onSaveWan = viewModel::saveWanSettings,
                       onSaveLan = viewModel::saveLanSettings,
-                    )
-                  }
-                  composable(RouterRoutes.TOOLS) {
-                    SystemToolsScreen(
-                      uiState = uiState,
-                      onRunDiagnostic = viewModel::runNetworkDiagnostic,
+                      onCheckFirmware = viewModel::checkFirmwareAndSystem,
                       onPollingIntervalChange = viewModel::updatePollingInterval,
-                      onSaveRemoteWeb = viewModel::saveRemoteWeb,
                       onChangePassword = viewModel::changeAdminPassword,
                       onEditSavedCredentials = viewModel::openManualPasswordSetup,
-                      onReboot = viewModel::rebootRouter,
-                      onExecuteRawApi = viewModel::executeRawApi,
                     )
                   }
                 }

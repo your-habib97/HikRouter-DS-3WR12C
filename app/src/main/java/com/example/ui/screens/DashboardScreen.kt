@@ -96,7 +96,9 @@ fun DashboardScreen(
       title = title,
       ssid = ssid,
       password = pwd,
-      securityMode = wifiBasic?.wifiSecurityMode ?: "WPA2/AES",
+      securityMode =
+        if (title.contains("5 GHz")) wifiBasic?.wifiSecurityMode_5G ?: "WPA2/AES"
+        else wifiBasic?.wifiSecurityMode ?: "WPA2/AES",
       onDismiss = { qrTarget = null },
     )
   }

@@ -8,7 +8,6 @@ import com.example.data.model.LanCfgDto
 import com.example.data.model.MacFilterDto
 import com.example.data.model.MacFilterItemDto
 import com.example.data.model.OnlineDeviceDto
-import com.example.data.model.RemoteWebDto
 import com.example.data.model.SeenDeviceRecord
 import com.example.data.model.SpeedSample
 import com.example.data.model.StatusResponse
@@ -31,10 +30,6 @@ import com.example.data.network.SpeedTestState
 import com.example.data.prefs.RouterPreferences
 import com.example.data.prefs.RouterUserPrefs
 import com.example.data.repository.RouterRepository
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Socket
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,7 +41,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 enum class DeviceFilter(val label: String) {
   ALL("All"),
@@ -84,10 +78,8 @@ data class RouterUiState(
   val sysTools: SysToolsResponse? = null,
   val isLedEnabled: Boolean = true,
   val isLedToggling: Boolean = false,
+  val isCheckingFirmware: Boolean = false,
   val apiLogs: List<ApiLogEntry> = emptyList(),
-  val diagnosticOutput: String = "",
-  val isRunningDiagnostic: Boolean = false,
-  val rawApiResult: String = "",
 )
 
 class RouterViewModel(
@@ -626,28 +618,6 @@ class RouterViewModel(
     }
   }
 
-  fun saveRemoteWeb(remoteWeb: RemoteWebDto) {
-    viewModelScope.launch {
-      _uiState.update { it.copy(isSaving = true) }
-      try {
-        val res = repository.saveRemoteWeb(remoteWeb)
-        val latest = repository.fetchSysTools()
-        _uiState.update {
-          it.copy(isSaving = false, sysTools = latest, apiLogs = repository.currentLogs())
-        }
-        _snackbarEvents.tryEmit(
-          if (res.errCode == 0) "Remote Web management updated"
-          else "Router returned code ${res.errCode}"
-        )
-      } catch (_: SessionExpiredException) {
-        handleSessionExpired()
-      } catch (e: Exception) {
-        _uiState.update { it.copy(isSaving = false) }
-        _snackbarEvents.tryEmit("Save failed: ${e.localizedMessage ?: "Error"}")
-      }
-    }
-  }
-
   fun changeAdminPassword(oldPwd: String, newPwd: String) {
     viewModelScope.launch {
       _uiState.update { it.copy(isSaving = true) }
@@ -696,77 +666,36 @@ class RouterViewModel(
     }
   }
 
-  fun runNetworkDiagnostic(targetHost: String) {
-    val host = targetHost.trim().ifEmpty { "8.8.8.8" }
+  fun checkFirmwareAndSystem() {
+    if (_uiState.value.isCheckingFirmware) return
     viewModelScope.launch {
-      _uiState.update {
-        it.copy(isRunningDiagnostic = true, diagnosticOutput = "Probing $host...")
-      }
-      val report =
-        withContext(Dispatchers.IO) {
-          if (_uiState.value.isDemoMode) {
-            delay(450L)
-            buildString {
-              appendLine("Target: $host")
-              appendLine("Gateway: ${repository.getGatewayUrl()} (Reachable)")
-              appendLine("Probe 1: TCP:53 / DNS RTT = 11 ms")
-              appendLine("Probe 2: TCP:443 / HTTPS RTT = 14 ms")
-              appendLine("Status: Healthy (Demo Snapshot)")
-            }
-          } else {
-            val sb = StringBuilder()
-            sb.appendLine("Target: $host")
-            try {
-              val t0 = System.currentTimeMillis()
-              val addr = InetAddress.getByName(host)
-              val dnsMs = System.currentTimeMillis() - t0
-              sb.appendLine("Resolved IP: ${addr.hostAddress} (${dnsMs} ms)")
-
-              val port = if (host == "8.8.8.8" || host == "1.1.1.1") 53 else 80
-              val t1 = System.currentTimeMillis()
-              Socket().use { sock ->
-                sock.connect(InetSocketAddress(addr, port), 2500)
-              }
-              val tcpMs = System.currentTimeMillis() - t1
-              sb.appendLine("TCP port $port reachable in $tcpMs ms")
-            } catch (e: Exception) {
-              sb.appendLine("Probe failed: ${e.localizedMessage ?: "Unreachable"}")
-            }
-            sb.toString()
-          }
-        }
-      _uiState.update { it.copy(isRunningDiagnostic = false, diagnosticOutput = report.trim()) }
-    }
-  }
-
-  fun executeRawApi(method: String, endpoint: String, rawKeyValues: String) {
-    viewModelScope.launch {
-      _uiState.update { it.copy(isSaving = true) }
+      _uiState.update { it.copy(isCheckingFirmware = true) }
       try {
-        val params =
-          rawKeyValues
-            .split("&", "\n")
-            .mapNotNull { pair ->
-              val idx = pair.indexOf('=')
-              if (idx > 0) {
-                pair.substring(0, idx).trim() to pair.substring(idx + 1).trim()
-              } else null
-            }
-            .toMap()
-        val response = repository.sendRawApi(method, endpoint, params)
+        val status = repository.fetchStatus(checkNewFirmware = true)
+        val tools = repository.fetchSysTools()
+        val hasUpdate =
+          tools.hasNewSoftVersion?.hasNewSoftVersion.equals("true", ignoreCase = true) ||
+            status.hasNewSoftVersion?.hasNewSoftVersion.equals("true", ignoreCase = true)
+        val version =
+          tools.softWare?.softVersion?.ifBlank { status.systemInfo?.softVersion.orEmpty() }
+            ?: status.systemInfo?.softVersion.orEmpty()
         _uiState.update {
           it.copy(
-            isSaving = false,
-            rawApiResult = response,
+            isCheckingFirmware = false,
+            status = status,
+            sysTools = tools,
             apiLogs = repository.currentLogs(),
           )
         }
+        _snackbarEvents.tryEmit(
+          if (hasUpdate) "New firmware update is available on router"
+          else "Firmware is up to date ($version)"
+        )
       } catch (_: SessionExpiredException) {
         handleSessionExpired()
       } catch (e: Exception) {
-        _uiState.update {
-          it.copy(isSaving = false, rawApiResult = "Error: ${e.localizedMessage ?: "Failed"}")
-        }
+        _uiState.update { it.copy(isCheckingFirmware = false) }
+        _snackbarEvents.tryEmit("System check failed: ${e.localizedMessage ?: "Error"}")
       }
     }
   }

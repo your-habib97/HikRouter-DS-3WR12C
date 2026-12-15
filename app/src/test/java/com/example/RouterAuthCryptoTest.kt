@@ -57,6 +57,8 @@ class RouterAuthCryptoTest {
     assertEquals("Hikvision", RouterFormatters.cleanRouterTitle(""))
     assertTrue(RouterFormatters.isValidMacAddress("30:6d:f9:b1:60:a7"))
     assertFalse(RouterFormatters.isValidMacAddress("30:6d:f9:b1"))
+    assertEquals("(GMT+06:00) Astana, Dhaka", RouterFormatters.formatTimeZone("51"))
+    assertEquals("Zone 99", RouterFormatters.formatTimeZone("99"))
   }
 
   @Test

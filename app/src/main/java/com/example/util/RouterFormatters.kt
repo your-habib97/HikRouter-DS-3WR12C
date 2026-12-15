@@ -131,6 +131,20 @@ object RouterFormatters {
   fun isValidMacAddress(mac: String): Boolean {
     return Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$").matches(mac.trim())
   }
+
+  fun formatTimeZone(code: String): String {
+    return when (code.trim()) {
+      "51" -> "(GMT+06:00) Astana, Dhaka"
+      "50" -> "(GMT+05:45) Kathmandu"
+      "49" -> "(GMT+05:30) Kolkata, New Delhi"
+      "45" -> "(GMT+05:00) Islamabad, Tashkent"
+      "56" -> "(GMT+08:00) Beijing, Hong Kong"
+      "35" -> "(GMT+03:00) Riyadh, Moscow"
+      "24" -> "(GMT) London, UTC"
+      "" -> "Unknown"
+      else -> "Zone $code"
+    }
+  }
 }
 
 val ColorSchemeSuccess = Color(0xFF10B981)

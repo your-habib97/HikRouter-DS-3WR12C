@@ -13,7 +13,6 @@
     <string name="nav_devices">Devices</string>
     <string name="nav_wifi">Wi-Fi</string>
     <string name="nav_internet">Internet</string>
-    <string name="nav_tools">Tools</string>
     <string name="error_unreachable">Cannot reach router. Ensure your phone is connected to the router Wi-Fi.</string>
     <string name="error_wrong_password">Incorrect admin password.</string>
     <string name="error_locked_out">Too many failed attempts. Router login temporarily locked.</string>

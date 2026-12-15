@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "HikRouter Auto Login (192.168.0.1)",
-  "version": "1.0.12",
+  "version": "1.0.15",
   "description": "Automatically logs in to your Hikvision DS-3WR12C router admin panel at 192.168.0.1 using your locally saved password.",
   "permissions": [
     "storage"

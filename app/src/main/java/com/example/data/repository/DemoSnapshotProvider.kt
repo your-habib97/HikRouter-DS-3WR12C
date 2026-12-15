@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.model.ApiLogEntry
 import com.example.data.model.DeviceStatisticsDto
+import com.example.data.model.HasNewSoftVersionDto
 import com.example.data.model.InternetStatusDto
 import com.example.data.model.LanCfgDto
 import com.example.data.model.MacFilterDto
@@ -11,7 +12,6 @@ import com.example.data.model.PowerSaveDto
 import com.example.data.model.PowerSaveResponse
 import com.example.data.model.ProductInfoDto
 import com.example.data.model.QosResponse
-import com.example.data.model.RemoteWebDto
 import com.example.data.model.SoftWareDto
 import com.example.data.model.StatusResponse
 import com.example.data.model.SysTimeDto
@@ -156,7 +156,6 @@ class DemoSnapshotProvider {
     )
 
   private var softWare = SoftWareDto(softVersion = "V1.0.8 build250830", autoMaintenanceEn = "true")
-  private var remoteWeb = RemoteWebDto(remoteWebEn = "false", remoteWebType = "any", remoteWebPort = "8888")
   private var productInfo = ProductInfoDto(hasIpv6Module = "true", is_1000M = "false")
   private var ledEnabled: Boolean = true
 
@@ -272,7 +271,7 @@ class DemoSnapshotProvider {
       systemInfo = systemInfo,
       wanAdvCfg = wanAdvCfg,
       wifiBasicCfg = wifiBasicCfg,
-      sysTime = SysTimeDto(sysTimecurrentTime = "2026-12-12 16:35:00", internetState = "true"),
+      sysTime = SysTimeDto(sysTimeZone = "51", sysTimecurrentTime = "2026-12-15 14:40:28", sysTimeSntpType = "manual", internetState = "true"),
     )
   }
 
@@ -343,9 +342,9 @@ class DemoSnapshotProvider {
   fun getSysTools(): SysToolsResponse =
     SysToolsResponse(
       softWare = softWare,
-      sysTime = SysTimeDto(sysTimecurrentTime = "2026-12-12 16:35:00", internetState = "true"),
-      remoteWeb = remoteWeb,
+      sysTime = SysTimeDto(sysTimeZone = "51", sysTimecurrentTime = "2026-12-15 14:40:28", sysTimeSntpType = "manual", internetState = "true"),
       systemInfo = systemInfo,
+      hasNewSoftVersion = HasNewSoftVersionDto(hasNewSoftVersion = "false"),
       productInfo = productInfo,
     )
 
@@ -423,11 +422,6 @@ class DemoSnapshotProvider {
   fun updateLan(updated: LanCfgDto) {
     lanCfg = updated
     recordDemoLog("POST", "/goform/setSysTools", "lanIP=${updated.lanIP}&dhcpEn=${updated.dhcpEn}")
-  }
-
-  fun updateRemoteWeb(updated: RemoteWebDto) {
-    remoteWeb = updated
-    recordDemoLog("POST", "/goform/setSysTools", "remoteWebEn=${updated.remoteWebEn}&remoteWebPort=${updated.remoteWebPort}")
   }
 
   fun recordDemoLog(method: String, endpoint: String, params: String) {

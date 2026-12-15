@@ -103,6 +103,7 @@ data class StatusResponse(
   val wanAdvCfg: WanAdvCfgDto? = null,
   val wifiBasicCfg: WifiBasicCfgDto? = null,
   val sysTime: SysTimeDto? = null,
+  val hasNewSoftVersion: HasNewSoftVersionDto? = null,
   val errCode: Int? = null,
 ) {
   val statistics: DeviceStatisticsDto?
@@ -311,14 +312,6 @@ data class SoftWareDto(
 )
 
 @JsonClass(generateAdapter = true)
-data class RemoteWebDto(
-  val remoteWebEn: String = "false",
-  val remoteWebType: String = "any",
-  val remoteWebIP: String = "",
-  val remoteWebPort: String = "8888",
-)
-
-@JsonClass(generateAdapter = true)
 data class ProductInfoDto(
   val hasIpv6Module: String = "true",
   val is_1000M: String = "false",
@@ -326,11 +319,16 @@ data class ProductInfoDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class HasNewSoftVersionDto(
+  val hasNewSoftVersion: String = "false",
+)
+
+@JsonClass(generateAdapter = true)
 data class SysToolsResponse(
   val softWare: SoftWareDto? = null,
   val sysTime: SysTimeDto? = null,
-  val remoteWeb: RemoteWebDto? = null,
   val systemInfo: SystemInfoDto? = null,
+  val hasNewSoftVersion: HasNewSoftVersionDto? = null,
   val productInfo: ProductInfoDto? = null,
   val errCode: Int? = null,
 )
