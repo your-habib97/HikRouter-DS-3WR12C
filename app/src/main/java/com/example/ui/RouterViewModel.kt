@@ -600,10 +600,20 @@ class RouterViewModel(
     viewModelScope.launch {
       _uiState.update { it.copy(isSaving = true) }
       try {
-        val res = repository.saveLanConfig(lan)
+        val current = _uiState.value
+        val wanAdv = current.wan?.wanAdvCfg ?: current.status?.wanAdvCfg ?: WanAdvCfgDto()
+        val tz = current.sysTools?.sysTime?.sysTimeZone ?: current.status?.sysTime?.sysTimeZone ?: "51"
+        val autoMaint = current.sysTools?.softWare?.autoMaintenanceEn?.equals("true", ignoreCase = true) ?: true
+        val res = repository.saveLanConfig(lan, wanAdv, tz, autoMaint)
         val latestWan = repository.fetchWan()
+        val latestTools = runCatching { repository.fetchSysTools() }.getOrNull() ?: current.sysTools
         _uiState.update {
-          it.copy(isSaving = false, wan = latestWan, apiLogs = repository.currentLogs())
+          it.copy(
+            isSaving = false,
+            wan = latestWan,
+            sysTools = latestTools,
+            apiLogs = repository.currentLogs(),
+          )
         }
         _snackbarEvents.tryEmit(
           if (res.errCode == 0) "LAN & DHCP settings saved"
@@ -618,11 +628,52 @@ class RouterViewModel(
     }
   }
 
+  fun toggleAutoMaintenance(enabled: Boolean) {
+    if (_uiState.value.isSaving) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val current = _uiState.value
+        val tools = current.sysTools ?: repository.fetchSysTools()
+        val wanSnapshot = current.wan ?: repository.fetchWan()
+        val wanAdv = wanSnapshot.wanAdvCfg ?: current.status?.wanAdvCfg ?: WanAdvCfgDto()
+        val lan = wanSnapshot.lanCfg ?: LanCfgDto()
+        val tz = tools.sysTime?.sysTimeZone ?: current.status?.sysTime?.sysTimeZone ?: "51"
+        val res = repository.saveAutoMaintenance(enabled, wanAdv, lan, tz)
+        val latestTools = runCatching { repository.fetchSysTools() }.getOrNull() ?: tools
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            sysTools = latestTools,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) {
+            if (enabled) "Auto Maintenance enabled" else "Auto Maintenance disabled"
+          } else {
+            "Router returned code ${res.errCode}"
+          }
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Failed to update Auto Maintenance: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
   fun changeAdminPassword(oldPwd: String, newPwd: String) {
     viewModelScope.launch {
       _uiState.update { it.copy(isSaving = true) }
       try {
-        val res = repository.changeAdminPassword(oldPwd, newPwd)
+        val current = _uiState.value
+        val wanAdv = current.wan?.wanAdvCfg ?: current.status?.wanAdvCfg ?: WanAdvCfgDto()
+        val lan = current.wan?.lanCfg ?: LanCfgDto()
+        val tz = current.sysTools?.sysTime?.sysTimeZone ?: current.status?.sysTime?.sysTimeZone ?: "51"
+        val autoMaint = current.sysTools?.softWare?.autoMaintenanceEn?.equals("true", ignoreCase = true) ?: true
+        val res = repository.changeAdminPassword(oldPwd, newPwd, wanAdv, lan, tz, autoMaint)
         _uiState.update { it.copy(isSaving = false, apiLogs = repository.currentLogs()) }
         when (res.errCode) {
           0 -> {

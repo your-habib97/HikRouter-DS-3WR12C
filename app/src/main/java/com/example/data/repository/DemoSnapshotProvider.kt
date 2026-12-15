@@ -424,6 +424,11 @@ class DemoSnapshotProvider {
     recordDemoLog("POST", "/goform/setSysTools", "lanIP=${updated.lanIP}&dhcpEn=${updated.dhcpEn}")
   }
 
+  fun updateAutoMaintenance(enabled: Boolean) {
+    softWare = softWare.copy(autoMaintenanceEn = enabled.toString())
+    recordDemoLog("POST", "/goform/setSysTools", "module6=softWare&autoMaintenanceEn=$enabled")
+  }
+
   fun recordDemoLog(method: String, endpoint: String, params: String) {
     demoLogs.add(
       0,

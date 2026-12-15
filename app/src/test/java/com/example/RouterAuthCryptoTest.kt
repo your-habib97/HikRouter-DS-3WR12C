@@ -1,10 +1,12 @@
 package com.example
 
 import com.example.data.crypto.RouterAuthCrypto
+import com.example.data.model.LanCfgDto
 import com.example.data.model.LedControlDto
 import com.example.data.model.OnlineDeviceDto
 import com.example.data.model.PowerSaveDto
 import com.example.data.model.PowerSaveResponse
+import com.example.data.model.WanAdvCfgDto
 import com.example.data.model.WifiAdvCfgDto
 import com.example.data.model.WifiBasicCfgDto
 import com.example.data.model.WifiBeamformingDto
@@ -12,6 +14,7 @@ import com.example.data.model.WifiGuestDto
 import com.example.data.model.WifiPowerDto
 import com.example.data.model.WifiWpsDto
 import com.example.data.repository.OnlineQosPayloadCodec
+import com.example.data.repository.SysToolsPayloadCodec
 import com.example.data.repository.WifiPayloadCodec
 import com.example.util.RouterFormatters
 import org.junit.Assert.assertEquals
@@ -155,5 +158,50 @@ class RouterAuthCryptoTest {
     assertEquals("4", guestOn["guestValidTime"])
     assertEquals("256", guestOn["guestShareSpeed"])
     assertEquals("true", guestOn["wpsEn"])
+  }
+
+  @Test
+  fun sysToolsPayloadCodecMatchesExactRouterModules() {
+    val params =
+      SysToolsPayloadCodec.buildSetSysToolsFormParams(
+        wanAdv =
+          WanAdvCfgDto(
+            wanServerName = "",
+            wanServiceName = "",
+            wanMTU = "1480",
+            wanSpeed = "Auto",
+            macClone = "default",
+            macRouter = "74:3F:C2:0C:1A:C0",
+            macCurrentWan = "74:3F:C2:0C:1A:C0",
+          ),
+        lan =
+          LanCfgDto(
+            lanIP = "192.168.0.1",
+            lanMask = "255.255.255.0",
+            dhcpEn = "true",
+            lanDhcpStartIP = "192.168.0.100",
+            lanDhcpEndIP = "192.168.0.200",
+            lanDns1 = "192.168.0.1",
+            lanDns2 = "",
+          ),
+        sysTimeZone = "51",
+        autoMaintenanceEn = false,
+      )
+    assertEquals(
+      listOf(
+        "module1", "newPwd", "oldPwd",
+        "module2", "wanServer", "wanService", "wanMTU", "macClone", "wanSpeed", "wanMAC",
+        "module3", "lanIP", "lanMask", "dhcpEn", "lanDhcpStartIP", "lanDhcpEndIP", "lanDns1", "lanDns2",
+        "module4", "remoteWebEn",
+        "module5", "sysTimeZone",
+        "module6", "autoMaintenanceEn",
+      ),
+      params.keys.toList(),
+    )
+    assertEquals("default", params["wanServer"])
+    assertEquals("default", params["wanService"])
+    assertEquals("false", params["remoteWebEn"])
+    assertEquals("51", params["sysTimeZone"])
+    assertEquals("false", params["autoMaintenanceEn"])
   }
 }

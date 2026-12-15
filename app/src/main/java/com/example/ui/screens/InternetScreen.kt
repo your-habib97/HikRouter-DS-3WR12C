@@ -62,7 +62,6 @@ import com.example.ui.RouterUiState
 import com.example.ui.components.SpeedTestCard
 import com.example.ui.components.TelemetryKeyValueRow
 import com.example.ui.theme.AmberUpload
-import com.example.ui.theme.CyanTelemetry
 import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.MonoDataStyle
 import com.example.util.RouterFormatters
@@ -76,6 +75,7 @@ fun InternetScreen(
   onSaveWan: (WanBasicCfgDto, WanAdvCfgDto) -> Unit,
   onSaveLan: (LanCfgDto) -> Unit,
   onCheckFirmware: () -> Unit,
+  onToggleAutoMaintenance: (Boolean) -> Unit,
   onPollingIntervalChange: (Int) -> Unit,
   onChangePassword: (oldPwd: String, newPwd: String) -> Unit,
   onEditSavedCredentials: () -> Unit,
@@ -423,11 +423,10 @@ fun InternetScreen(
       }
     }
 
-    // Firmware, Auto Maintenance & System Info Card
+    // Firmware, Auto Maintenance & Time Info Card
     item {
       val sysTime = sysTools?.sysTime ?: status?.sysTime
       val sysInfo = sysTools?.systemInfo ?: status?.systemInfo
-      val inetStatus = wan?.internetStatus ?: status?.internetStatus
       val firmwareVer =
         sysTools?.softWare?.softVersion?.ifBlank { sysInfo?.softVersion.orEmpty() }
           ?: sysInfo?.softVersion.orEmpty()
@@ -436,18 +435,6 @@ fun InternetScreen(
           status?.hasNewSoftVersion?.hasNewSoftVersion.equals("true", ignoreCase = true)
       val autoMaintEnabled =
         sysTools?.softWare?.autoMaintenanceEn.equals("true", ignoreCase = true)
-      val wanConnected =
-        RouterFormatters.isWanOnline(
-          wanConnectStatus = inetStatus?.wanConnectStatus.orEmpty(),
-          internetState = sysTime?.internetState,
-          wanIp = sysInfo?.statusWanIP,
-        )
-      val wanStatusLabel =
-        RouterFormatters.decodeWanStatusLabel(
-          wanConnectStatus = inetStatus?.wanConnectStatus.orEmpty(),
-          internetState = sysTime?.internetState,
-          wanIp = sysInfo?.statusWanIP,
-        )
       val timeSyncLabel =
         if (sysTime?.internetState.equals("true", ignoreCase = true)) {
           "Synced with internet"
@@ -495,23 +482,26 @@ fun InternetScreen(
             valueColor = if (hasUpdate) AmberUpload else EmeraldOnline,
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          TelemetryKeyValueRow(
-            label = "Auto Maintenance",
-            value = if (autoMaintEnabled) "Enabled (02:00–05:30)" else "Disabled",
-            valueColor = if (autoMaintEnabled) EmeraldOnline else MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Text(
-            text = "Auto-reboots once during 2:00–5:30 AM when rate < 3 KB/s",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 6.dp),
-          )
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          TelemetryKeyValueRow(
-            label = "System Status",
-            value = wanStatusLabel,
-            valueColor = if (wanConnected) EmeraldOnline else AmberUpload,
-          )
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+              Text("Auto Maintenance", style = MaterialTheme.typography.bodyMedium)
+              Text(
+                text = "Auto-reboots once during 2:00–5:30 AM if traffic < 3 KB/s",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = autoMaintEnabled,
+              onCheckedChange = onToggleAutoMaintenance,
+              enabled = !uiState.isSaving,
+              modifier = Modifier.testTag("auto_maintenance_switch"),
+            )
+          }
           HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
           TelemetryKeyValueRow("Router Clock", sysTime?.sysTimecurrentTime.orEmpty().ifBlank { "—" })
           HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
@@ -521,16 +511,6 @@ fun InternetScreen(
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
           TelemetryKeyValueRow("Time Sync", timeSyncLabel)
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          TelemetryKeyValueRow(
-            label = "IPv6 Module",
-            value = sysTools?.productInfo?.hasIpv6Module ?: "—",
-            valueColor =
-              if (sysTools?.productInfo?.hasIpv6Module == "true") CyanTelemetry
-              else MaterialTheme.colorScheme.onSurface,
-          )
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          TelemetryKeyValueRow("Gigabit PHY", sysTools?.productInfo?.is_1000M ?: "—")
           HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
           TelemetryKeyValueRow("HikRouter App", "${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})")
         }

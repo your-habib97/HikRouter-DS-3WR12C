@@ -229,6 +229,7 @@ fun HikRouterApp(viewModel: RouterViewModel) {
                       onSaveWan = viewModel::saveWanSettings,
                       onSaveLan = viewModel::saveLanSettings,
                       onCheckFirmware = viewModel::checkFirmwareAndSystem,
+                      onToggleAutoMaintenance = viewModel::toggleAutoMaintenance,
                       onPollingIntervalChange = viewModel::updatePollingInterval,
                       onChangePassword = viewModel::changeAdminPassword,
                       onEditSavedCredentials = viewModel::openManualPasswordSetup,

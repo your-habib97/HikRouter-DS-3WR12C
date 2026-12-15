@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,13 +8,18 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
@@ -79,6 +85,7 @@ fun BandConfigCard(
   onShareQr: () -> Unit,
 ) {
   var showPwd by remember { mutableStateOf(false) }
+  var advancedExpanded by remember { mutableStateOf(false) }
 
   Surface(
     shape = MaterialTheme.shapes.large,
@@ -141,85 +148,138 @@ fun BandConfigCard(
         modifier = Modifier.fillMaxWidth().testTag("wifi_${tagPrefix}_password_input"),
       )
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text("Hide SSID Broadcast", style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = hideSsid, onCheckedChange = onHideSsidChange)
+      val summaryParts = buildList {
+        add(securityLabel(securityMode))
+        add(if (channel == "auto") "Ch Auto ($currentChannel)" else "Ch $channel")
+        add(bandwidthLabel(bandwidth, bandwidthAutoLabel))
+        if (hideSsid) add("Hidden")
       }
 
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Security, contentDescription = null, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Security Mode", style = MaterialTheme.typography.labelMedium)
-      }
-      FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+      Surface(
+        onClick = { advancedExpanded = !advancedExpanded },
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("wifi_${tagPrefix}_advanced_toggle"),
       ) {
-        listOf("WPAWPA2/AES", "WPA2/AES", "NONE").forEach { mode ->
-          FilterChip(
-            selected = securityMode.equals(mode, ignoreCase = true),
-            onClick = { onSecurityChange(mode) },
-            label = {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Tune,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Column {
+              Text("Advanced", style = MaterialTheme.typography.titleSmall)
               Text(
-                text = securityLabel(mode),
-                maxLines = 1,
-                softWrap = false,
-                style = MaterialTheme.typography.labelMedium,
+                text = summaryParts.joinToString(" • "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
-            },
+            }
+          }
+          Icon(
+            imageVector = if (advancedExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            contentDescription = if (advancedExpanded) "Collapse Advanced" else "Expand Advanced",
           )
         }
       }
 
-      Text(
-        text = "Channel (Active: $currentChannel)",
-        style = MaterialTheme.typography.labelMedium,
-      )
-      FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        channelOptions.forEach { ch ->
-          FilterChip(
-            selected = channel.equals(ch, ignoreCase = true),
-            onClick = { onChannelChange(ch) },
-            label = {
-              Text(
-                text = if (ch == "auto") "Auto" else ch,
-                maxLines = 1,
-                softWrap = false,
-                style = MaterialTheme.typography.labelMedium,
-              )
-            },
-          )
-        }
-      }
+      AnimatedVisibility(visible = advancedExpanded) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("Hide SSID Broadcast", style = MaterialTheme.typography.bodyLarge)
+            Switch(
+              checked = hideSsid,
+              onCheckedChange = onHideSsidChange,
+              modifier = Modifier.testTag("wifi_${tagPrefix}_hide_ssid_switch"),
+            )
+          }
 
-      Text("Channel Bandwidth", style = MaterialTheme.typography.labelMedium)
-      FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        bandwidthOptions.forEach { bw ->
-          FilterChip(
-            selected = bandwidth.equals(bw, ignoreCase = true),
-            onClick = { onBandwidthChange(bw) },
-            label = {
-              Text(
-                text = bandwidthLabel(bw, bandwidthAutoLabel),
-                maxLines = 1,
-                softWrap = false,
-                style = MaterialTheme.typography.labelMedium,
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Security, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Security Mode", style = MaterialTheme.typography.labelMedium)
+          }
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            listOf("WPAWPA2/AES", "WPA2/AES", "NONE").forEach { mode ->
+              FilterChip(
+                selected = securityMode.equals(mode, ignoreCase = true),
+                onClick = { onSecurityChange(mode) },
+                label = {
+                  Text(
+                    text = securityLabel(mode),
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.labelMedium,
+                  )
+                },
               )
-            },
+            }
+          }
+
+          Text(
+            text = "Channel (Active: $currentChannel)",
+            style = MaterialTheme.typography.labelMedium,
           )
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            channelOptions.forEach { ch ->
+              FilterChip(
+                selected = channel.equals(ch, ignoreCase = true),
+                onClick = { onChannelChange(ch) },
+                label = {
+                  Text(
+                    text = if (ch == "auto") "Auto" else ch,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.labelMedium,
+                  )
+                },
+              )
+            }
+          }
+
+          Text("Channel Bandwidth", style = MaterialTheme.typography.labelMedium)
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            bandwidthOptions.forEach { bw ->
+              FilterChip(
+                selected = bandwidth.equals(bw, ignoreCase = true),
+                onClick = { onBandwidthChange(bw) },
+                label = {
+                  Text(
+                    text = bandwidthLabel(bw, bandwidthAutoLabel),
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.labelMedium,
+                  )
+                },
+              )
+            }
+          }
         }
       }
 
@@ -249,69 +309,97 @@ fun UnifiedSecondaryRadioCard(
   onBandwidthChange: (String) -> Unit,
   currentChannel: String,
 ) {
+  var expanded by remember { mutableStateOf(false) }
+
   Surface(
     shape = MaterialTheme.shapes.large,
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
   ) {
-    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.width(8.dp))
-        Column {
-          Text(bandTitle, style = MaterialTheme.typography.titleMedium)
+    Column(modifier = Modifier.padding(14.dp)) {
+      Surface(
+        onClick = { expanded = !expanded },
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("wifi_5g_unified_advanced_toggle"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Column {
+              Text(bandTitle, style = MaterialTheme.typography.titleMedium)
+              Text(
+                text =
+                  "$subtitle • ${
+                    if (channel == "auto") "Ch Auto ($currentChannel)" else "Ch $channel"
+                  } • ${bandwidthLabel(bandwidth, bandwidthAutoLabel)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          Icon(
+            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            contentDescription = if (expanded) "Collapse 5 GHz Advanced" else "Expand 5 GHz Advanced",
+          )
+        }
+      }
+
+      AnimatedVisibility(visible = expanded) {
+        Column(
+          modifier = Modifier.padding(top = 10.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
           Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "Channel (Active: $currentChannel)",
+            style = MaterialTheme.typography.labelMedium,
           )
-        }
-      }
-
-      Text(
-        text = "Channel (Active: $currentChannel)",
-        style = MaterialTheme.typography.labelMedium,
-      )
-      FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        channelOptions.forEach { ch ->
-          FilterChip(
-            selected = channel.equals(ch, ignoreCase = true),
-            onClick = { onChannelChange(ch) },
-            label = {
-              Text(
-                text = if (ch == "auto") "Auto" else ch,
-                maxLines = 1,
-                softWrap = false,
-                style = MaterialTheme.typography.labelMedium,
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            channelOptions.forEach { ch ->
+              FilterChip(
+                selected = channel.equals(ch, ignoreCase = true),
+                onClick = { onChannelChange(ch) },
+                label = {
+                  Text(
+                    text = if (ch == "auto") "Auto" else ch,
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.labelMedium,
+                  )
+                },
               )
-            },
-          )
-        }
-      }
+            }
+          }
 
-      Text("Channel Bandwidth", style = MaterialTheme.typography.labelMedium)
-      FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        bandwidthOptions.forEach { bw ->
-          FilterChip(
-            selected = bandwidth.equals(bw, ignoreCase = true),
-            onClick = { onBandwidthChange(bw) },
-            label = {
-              Text(
-                text = bandwidthLabel(bw, bandwidthAutoLabel),
-                maxLines = 1,
-                softWrap = false,
-                style = MaterialTheme.typography.labelMedium,
+          Text("Channel Bandwidth", style = MaterialTheme.typography.labelMedium)
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            bandwidthOptions.forEach { bw ->
+              FilterChip(
+                selected = bandwidth.equals(bw, ignoreCase = true),
+                onClick = { onBandwidthChange(bw) },
+                label = {
+                  Text(
+                    text = bandwidthLabel(bw, bandwidthAutoLabel),
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.labelMedium,
+                  )
+                },
               )
-            },
-          )
+            }
+          }
         }
       }
     }

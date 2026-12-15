@@ -220,35 +220,66 @@ class RouterRepository(private val apiClient: RouterApiClient) {
     return apiClient.postForm("/goform/setWizard", params)
   }
 
-  suspend fun saveLanConfig(lan: LanCfgDto): RouterActionResponse {
+  suspend fun saveLanConfig(
+    lan: LanCfgDto,
+    wanAdv: WanAdvCfgDto = WanAdvCfgDto(),
+    sysTimeZone: String = "51",
+    autoMaintenanceEn: Boolean = true,
+  ): RouterActionResponse {
     if (_isDemoMode.value) {
       demoProvider.updateLan(lan)
       return RouterActionResponse(errCode = 0)
     }
     val params =
-      mapOf(
-        "module1" to "lanCfg",
-        "lanIP" to lan.lanIP,
-        "lanMask" to lan.lanMask,
-        "dhcpEn" to lan.dhcpEn,
-        "lanDhcpStartIP" to lan.lanDhcpStartIP,
-        "lanDhcpEndIP" to lan.lanDhcpEndIP,
-        "lanDns1" to lan.lanDns1,
-        "lanDns2" to lan.lanDns2,
+      SysToolsPayloadCodec.buildSetSysToolsFormParams(
+        wanAdv = wanAdv,
+        lan = lan,
+        sysTimeZone = sysTimeZone,
+        autoMaintenanceEn = autoMaintenanceEn,
       )
     return apiClient.postForm("/goform/setSysTools", params)
   }
 
-  suspend fun changeAdminPassword(oldPwd: String, newPwd: String): RouterActionResponse {
+  suspend fun saveAutoMaintenance(
+    enabled: Boolean,
+    wanAdv: WanAdvCfgDto,
+    lan: LanCfgDto,
+    sysTimeZone: String,
+  ): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.updateAutoMaintenance(enabled)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      SysToolsPayloadCodec.buildSetSysToolsFormParams(
+        wanAdv = wanAdv,
+        lan = lan,
+        sysTimeZone = sysTimeZone,
+        autoMaintenanceEn = enabled,
+      )
+    return apiClient.postForm("/goform/setSysTools", params)
+  }
+
+  suspend fun changeAdminPassword(
+    oldPwd: String,
+    newPwd: String,
+    wanAdv: WanAdvCfgDto = WanAdvCfgDto(),
+    lan: LanCfgDto = LanCfgDto(),
+    sysTimeZone: String = "51",
+    autoMaintenanceEn: Boolean = true,
+  ): RouterActionResponse {
     if (_isDemoMode.value) {
       demoProvider.recordDemoLog("POST", "/goform/setSysTools", "module1=loginAuth&sysPwd=***")
       return RouterActionResponse(errCode = 0)
     }
     val params =
-      mapOf(
-        "module1" to "loginAuth",
-        "oldPwd" to com.example.data.crypto.RouterAuthCrypto.base64Utf8(oldPwd),
-        "newPwd" to com.example.data.crypto.RouterAuthCrypto.base64Utf8(newPwd),
+      SysToolsPayloadCodec.buildSetSysToolsFormParams(
+        oldPwdEncoded = com.example.data.crypto.RouterAuthCrypto.base64Utf8(oldPwd),
+        newPwdEncoded = com.example.data.crypto.RouterAuthCrypto.base64Utf8(newPwd),
+        wanAdv = wanAdv,
+        lan = lan,
+        sysTimeZone = sysTimeZone,
+        autoMaintenanceEn = autoMaintenanceEn,
       )
     return apiClient.postForm("/goform/setSysTools", params)
   }
