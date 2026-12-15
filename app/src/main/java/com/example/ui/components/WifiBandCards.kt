@@ -1,0 +1,452 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.example.ui.theme.MonoDataStyle
+
+private fun securityLabel(mode: String): String =
+  when {
+    mode.equals("WPAWPA2/AES", ignoreCase = true) -> "WPA/WPA2 Mixed"
+    mode.equals("WPA2/AES", ignoreCase = true) -> "WPA2-PSK"
+    mode.equals("NONE", ignoreCase = true) -> "None"
+    else -> mode
+  }
+
+private fun bandwidthLabel(bw: String, autoLabel: String): String =
+  if (bw.equals("auto", ignoreCase = true)) autoLabel else "$bw MHz"
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BandConfigCard(
+  tagPrefix: String,
+  bandTitle: String,
+  subtitle: String? = null,
+  enabled: Boolean,
+  onEnabledChange: (Boolean) -> Unit,
+  ssid: String,
+  onSsidChange: (String) -> Unit,
+  password: String,
+  onPasswordChange: (String) -> Unit,
+  hideSsid: Boolean,
+  onHideSsidChange: (Boolean) -> Unit,
+  securityMode: String,
+  onSecurityChange: (String) -> Unit,
+  channel: String,
+  channelOptions: List<String>,
+  onChannelChange: (String) -> Unit,
+  bandwidth: String,
+  bandwidthOptions: List<String>,
+  bandwidthAutoLabel: String = "20/40",
+  onBandwidthChange: (String) -> Unit,
+  currentChannel: String,
+  onShareQr: () -> Unit,
+) {
+  var showPwd by remember { mutableStateOf(false) }
+
+  Surface(
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+  ) {
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          modifier = Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(Icons.Filled.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+          Spacer(Modifier.width(8.dp))
+          Column {
+            Text(bandTitle, style = MaterialTheme.typography.titleMedium)
+            if (!subtitle.isNullOrBlank()) {
+              Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+        Switch(
+          checked = enabled,
+          onCheckedChange = onEnabledChange,
+          modifier = Modifier.testTag("wifi_${tagPrefix}_enable_switch"),
+        )
+      }
+
+      OutlinedTextField(
+        value = ssid,
+        onValueChange = onSsidChange,
+        label = { Text("Network Name (SSID)") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("wifi_${tagPrefix}_ssid_input"),
+      )
+
+      OutlinedTextField(
+        value = password,
+        onValueChange = onPasswordChange,
+        label = { Text("Wi-Fi Password") },
+        singleLine = true,
+        visualTransformation =
+          if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+          IconButton(onClick = { showPwd = !showPwd }) {
+            Icon(
+              imageVector = if (showPwd) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+              contentDescription = if (showPwd) "Hide password" else "Show password",
+            )
+          }
+        },
+        modifier = Modifier.fillMaxWidth().testTag("wifi_${tagPrefix}_password_input"),
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text("Hide SSID Broadcast", style = MaterialTheme.typography.bodyLarge)
+        Switch(checked = hideSsid, onCheckedChange = onHideSsidChange)
+      }
+
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Security, contentDescription = null, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Security Mode", style = MaterialTheme.typography.labelMedium)
+      }
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        listOf("WPAWPA2/AES", "WPA2/AES", "NONE").forEach { mode ->
+          FilterChip(
+            selected = securityMode.equals(mode, ignoreCase = true),
+            onClick = { onSecurityChange(mode) },
+            label = {
+              Text(
+                text = securityLabel(mode),
+                maxLines = 1,
+                softWrap = false,
+                style = MaterialTheme.typography.labelMedium,
+              )
+            },
+          )
+        }
+      }
+
+      Text(
+        text = "Channel (Active: $currentChannel)",
+        style = MaterialTheme.typography.labelMedium,
+      )
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        channelOptions.forEach { ch ->
+          FilterChip(
+            selected = channel.equals(ch, ignoreCase = true),
+            onClick = { onChannelChange(ch) },
+            label = {
+              Text(
+                text = if (ch == "auto") "Auto" else ch,
+                maxLines = 1,
+                softWrap = false,
+                style = MaterialTheme.typography.labelMedium,
+              )
+            },
+          )
+        }
+      }
+
+      Text("Channel Bandwidth", style = MaterialTheme.typography.labelMedium)
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        bandwidthOptions.forEach { bw ->
+          FilterChip(
+            selected = bandwidth.equals(bw, ignoreCase = true),
+            onClick = { onBandwidthChange(bw) },
+            label = {
+              Text(
+                text = bandwidthLabel(bw, bandwidthAutoLabel),
+                maxLines = 1,
+                softWrap = false,
+                style = MaterialTheme.typography.labelMedium,
+              )
+            },
+          )
+        }
+      }
+
+      OutlinedButton(
+        onClick = onShareQr,
+        modifier = Modifier.fillMaxWidth().testTag("wifi_${tagPrefix}_share_qr_button"),
+      ) {
+        Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Show Scannable Wi-Fi QR Code", maxLines = 1, softWrap = false)
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun UnifiedSecondaryRadioCard(
+  bandTitle: String,
+  subtitle: String,
+  channel: String,
+  channelOptions: List<String>,
+  onChannelChange: (String) -> Unit,
+  bandwidth: String,
+  bandwidthOptions: List<String>,
+  bandwidthAutoLabel: String = "20/40/80",
+  onBandwidthChange: (String) -> Unit,
+  currentChannel: String,
+) {
+  Surface(
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+  ) {
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Column {
+          Text(bandTitle, style = MaterialTheme.typography.titleMedium)
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      Text(
+        text = "Channel (Active: $currentChannel)",
+        style = MaterialTheme.typography.labelMedium,
+      )
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        channelOptions.forEach { ch ->
+          FilterChip(
+            selected = channel.equals(ch, ignoreCase = true),
+            onClick = { onChannelChange(ch) },
+            label = {
+              Text(
+                text = if (ch == "auto") "Auto" else ch,
+                maxLines = 1,
+                softWrap = false,
+                style = MaterialTheme.typography.labelMedium,
+              )
+            },
+          )
+        }
+      }
+
+      Text("Channel Bandwidth", style = MaterialTheme.typography.labelMedium)
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        bandwidthOptions.forEach { bw ->
+          FilterChip(
+            selected = bandwidth.equals(bw, ignoreCase = true),
+            onClick = { onBandwidthChange(bw) },
+            label = {
+              Text(
+                text = bandwidthLabel(bw, bandwidthAutoLabel),
+                maxLines = 1,
+                softWrap = false,
+                style = MaterialTheme.typography.labelMedium,
+              )
+            },
+          )
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RadioSignalPowerCard(
+  power24: String,
+  onPower24Change: (String) -> Unit,
+  power5: String,
+  power5Options: List<String>,
+  onPower5Change: (String) -> Unit,
+  beamformingEn: Boolean,
+  onBeamformingChange: (Boolean) -> Unit,
+  wpsEn: Boolean,
+  onWpsEnChange: (Boolean) -> Unit,
+  wpsSavedEnabled: Boolean,
+  wpsPin: String,
+  isSaving: Boolean,
+  onSaveHardware: () -> Unit,
+  onTriggerWpsPbc: () -> Unit,
+) {
+  Surface(
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Text("Signal Power, Beamforming & WPS", style = MaterialTheme.typography.titleMedium)
+
+      Text("2.4 GHz Signal Strength", style = MaterialTheme.typography.labelMedium)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        listOf("high", "medium", "low").forEach { lvl ->
+          FilterChip(
+            selected = power24 == lvl,
+            onClick = { onPower24Change(lvl) },
+            label = { Text(lvl.replaceFirstChar { it.uppercase() }, maxLines = 1, softWrap = false) },
+          )
+        }
+      }
+
+      Text("5 GHz Signal Strength", style = MaterialTheme.typography.labelMedium)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        power5Options.forEach { lvl ->
+          FilterChip(
+            selected = power5 == lvl,
+            onClick = { onPower5Change(lvl) },
+            label = { Text(lvl.replaceFirstChar { it.uppercase() }, maxLines = 1, softWrap = false) },
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text("Beamforming", style = MaterialTheme.typography.titleSmall)
+          Text(
+            "Focus Wi-Fi signal toward connected devices",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Switch(
+          checked = beamformingEn,
+          onCheckedChange = onBeamformingChange,
+          modifier = Modifier.testTag("wifi_beamforming_switch"),
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text("WPS", style = MaterialTheme.typography.titleSmall)
+          Text(
+            text = if (wpsEn) "PIN: ${wpsPin.ifBlank { "—" }}" else "Enable & save to use PBC or PIN",
+            style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Switch(
+          checked = wpsEn,
+          onCheckedChange = onWpsEnChange,
+          modifier = Modifier.testTag("wifi_wps_switch"),
+        )
+      }
+
+      Button(
+        onClick = onSaveHardware,
+        enabled = !isSaving,
+        modifier = Modifier.fillMaxWidth().testTag("wifi_hardware_save_button"),
+      ) {
+        Text("Save Signal, Beamforming & WPS", maxLines = 1, softWrap = false)
+      }
+
+      if (wpsSavedEnabled && wpsEn) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("WPS PBC Pairing", style = MaterialTheme.typography.titleSmall)
+            Text(
+              "Start push-button pairing for new devices",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          OutlinedButton(
+            onClick = onTriggerWpsPbc,
+            enabled = !isSaving,
+            modifier = Modifier.testTag("wifi_wps_pbc_button"),
+          ) {
+            Text("Start PBC", maxLines = 1, softWrap = false)
+          }
+        }
+      }
+    }
+  }
+}

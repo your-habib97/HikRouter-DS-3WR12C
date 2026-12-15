@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HikRouter Auto Login</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <div>
+        <h1>HikRouter Auto Login</h1>
+        <p class="subtitle">192.168.0.1 • Hikvision DS-3WR12C</p>
+      </div>
+      <span class="badge">v12</span>
+    </div>
+
+    <div class="row toggle-row">
+      <div>
+        <div class="label">Auto-Login Enabled</div>
+        <div class="hint">Automatically sign in when opening 192.168.0.1</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="autoLoginToggle" checked />
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="field">
+      <label for="routerPassword">Router Admin Password</label>
+      <div class="password-wrap">
+        <input
+          type="password"
+          id="routerPassword"
+          placeholder="Enter router admin password"
+          autocomplete="off"
+        />
+        <button type="button" id="toggleVisibility" class="icon-btn" title="Show/Hide">
+          Show
+        </button>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="button" id="saveBtn" class="btn primary">Save Password</button>
+      <button type="button" id="openRouterBtn" class="btn secondary">Open 192.168.0.1</button>
+    </div>
+
+    <button type="button" id="clearBtn" class="btn danger-text">Clear Saved Password</button>
+
+    <div id="statusMsg" class="status" role="status"></div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

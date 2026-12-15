@@ -1,0 +1,899 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.model.ApiLogEntry
+import com.example.data.model.LanCfgDto
+import com.example.data.model.MacFilterDto
+import com.example.data.model.MacFilterItemDto
+import com.example.data.model.OnlineDeviceDto
+import com.example.data.model.RemoteWebDto
+import com.example.data.model.SeenDeviceRecord
+import com.example.data.model.SpeedSample
+import com.example.data.model.StatusResponse
+import com.example.data.model.SysToolsResponse
+import com.example.data.model.WanAdvCfgDto
+import com.example.data.model.WanBasicCfgDto
+import com.example.data.model.WanResponse
+import com.example.data.model.WifiAdvCfgDto
+import com.example.data.model.WifiBasicCfgDto
+import com.example.data.model.WifiBeamformingDto
+import com.example.data.model.WifiGuestDto
+import com.example.data.model.WifiPowerDto
+import com.example.data.model.WifiResponse
+import com.example.data.model.WifiWpsDto
+import com.example.data.network.AuthResult
+import com.example.data.network.RouterApiClient
+import com.example.data.network.SessionExpiredException
+import com.example.data.network.SpeedTestEngine
+import com.example.data.network.SpeedTestState
+import com.example.data.prefs.RouterPreferences
+import com.example.data.prefs.RouterUserPrefs
+import com.example.data.repository.RouterRepository
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class DeviceFilter(val label: String) {
+  ALL("All"),
+  WIFI_5G("5 GHz"),
+  WIFI_2G("2.4 GHz"),
+  WIRED("Wired"),
+  BLOCKED("Blocked"),
+}
+
+data class RouterUiState(
+  val isAuthenticated: Boolean = false,
+  val isDemoMode: Boolean = false,
+  val isLoggingIn: Boolean = false,
+  val isAutoConnecting: Boolean = false,
+  val requiresPasswordSetup: Boolean = false,
+  val loginError: String? = null,
+  val unreachableError: String? = null,
+  val loginDisabled: Boolean = false,
+  val userPrefs: RouterUserPrefs = RouterUserPrefs(),
+  val isLoadingAll: Boolean = false,
+  val isSaving: Boolean = false,
+  val rebootCountdownSec: Int? = null,
+  val status: StatusResponse? = null,
+  val speedHistory: List<SpeedSample> = emptyList(),
+  val peakDownKbps: Float = 0f,
+  val peakUpKbps: Float = 0f,
+  val speedTest: SpeedTestState = SpeedTestState(),
+  val devices: List<OnlineDeviceDto> = emptyList(),
+  val macFilter: MacFilterDto? = null,
+  val seenDevices: List<SeenDeviceRecord> = emptyList(),
+  val deviceSearch: String = "",
+  val deviceFilter: DeviceFilter = DeviceFilter.ALL,
+  val wifi: WifiResponse? = null,
+  val wan: WanResponse? = null,
+  val sysTools: SysToolsResponse? = null,
+  val isLedEnabled: Boolean = true,
+  val isLedToggling: Boolean = false,
+  val apiLogs: List<ApiLogEntry> = emptyList(),
+  val diagnosticOutput: String = "",
+  val isRunningDiagnostic: Boolean = false,
+  val rawApiResult: String = "",
+)
+
+class RouterViewModel(
+  private val repository: RouterRepository,
+  private val preferences: RouterPreferences,
+) : ViewModel() {
+
+  private val _uiState = MutableStateFlow(RouterUiState())
+  val uiState: StateFlow<RouterUiState> = _uiState.asStateFlow()
+
+  private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+  val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
+
+  private val speedTestEngine = SpeedTestEngine()
+  private var pollingJob: Job? = null
+  private var speedTestJob: Job? = null
+  private var activeSessionPassword: String? = null
+  private var currentWifiTimeEn: String = "false"
+  private var startupAutoLoginDone = false
+
+  init {
+    viewModelScope.launch {
+      preferences.prefsFlow.collect { prefs ->
+        repository.setGatewayUrl(prefs.gatewayUrl)
+        _uiState.update { it.copy(userPrefs = prefs) }
+
+        if (prefs.isLoaded && !startupAutoLoginDone) {
+          startupAutoLoginDone = true
+          if (prefs.hasSavedPassword) {
+            attemptSilentAutoLogin(prefs.gatewayUrl)
+          } else {
+            _uiState.update { it.copy(requiresPasswordSetup = true) }
+          }
+        }
+      }
+    }
+    viewModelScope.launch {
+      preferences.seenDevicesFlow.collect { seen ->
+        _uiState.update { it.copy(seenDevices = seen) }
+      }
+    }
+    viewModelScope.launch {
+      repository.apiLogs.collect { logs ->
+        if (!_uiState.value.isDemoMode) {
+          _uiState.update { it.copy(apiLogs = logs) }
+        }
+      }
+    }
+  }
+
+  private fun attemptSilentAutoLogin(gatewayUrl: String) {
+    viewModelScope.launch {
+      val savedPwd = preferences.getDecryptedPassword()
+      if (savedPwd.isNullOrEmpty()) {
+        _uiState.update {
+          it.copy(isAutoConnecting = false, requiresPasswordSetup = true)
+        }
+        return@launch
+      }
+
+      _uiState.update {
+        it.copy(
+          isAutoConnecting = true,
+          requiresPasswordSetup = false,
+          unreachableError = null,
+          loginError = null,
+        )
+      }
+
+      when (val result = repository.login(gatewayUrl, savedPwd)) {
+        is AuthResult.Success -> {
+          activeSessionPassword = savedPwd
+          _uiState.update {
+            it.copy(
+              isAuthenticated = true,
+              isDemoMode = false,
+              isAutoConnecting = false,
+              isLoggingIn = false,
+              requiresPasswordSetup = false,
+              loginError = null,
+              unreachableError = null,
+              loginDisabled = false,
+              speedHistory = emptyList(),
+              peakDownKbps = 0f,
+              peakUpKbps = 0f,
+            )
+          }
+          refreshAllData()
+          startPolling()
+        }
+        is AuthResult.WrongPassword -> {
+          preferences.clearSavedPassword()
+          val msg =
+            if (result.attemptsLeft != null) {
+              "Saved password rejected (${result.attemptsLeft} attempt(s) left). Enter current admin password."
+            } else {
+              "Router password changed or incorrect. Enter current admin password."
+            }
+          _uiState.update {
+            it.copy(
+              isAuthenticated = false,
+              isAutoConnecting = false,
+              requiresPasswordSetup = true,
+              loginError = msg,
+            )
+          }
+        }
+        is AuthResult.LockedOut -> {
+          preferences.clearSavedPassword()
+          _uiState.update {
+            it.copy(
+              isAuthenticated = false,
+              isAutoConnecting = false,
+              requiresPasswordSetup = true,
+              loginError = result.message,
+              loginDisabled = true,
+            )
+          }
+        }
+        is AuthResult.Unreachable -> {
+          _uiState.update {
+            it.copy(
+              isAuthenticated = false,
+              isAutoConnecting = false,
+              requiresPasswordSetup = false,
+              unreachableError =
+                "Cannot reach $gatewayUrl (${result.message}). Connect to router Wi-Fi and tap Retry.",
+            )
+          }
+        }
+      }
+    }
+  }
+
+  fun retryAutoConnect() {
+    if (_uiState.value.isAutoConnecting || _uiState.value.isLoggingIn) return
+    attemptSilentAutoLogin(_uiState.value.userPrefs.gatewayUrl)
+  }
+
+  fun openManualPasswordSetup() {
+    pollingJob?.cancel()
+    _uiState.update {
+      it.copy(
+        isAuthenticated = false,
+        requiresPasswordSetup = true,
+        unreachableError = null,
+        loginError = null,
+      )
+    }
+  }
+
+  fun login(gatewayInput: String, password: String) {
+    if (_uiState.value.isLoggingIn || _uiState.value.isAutoConnecting) return
+    val normalized = RouterPreferences.normalizeGatewayUrl(gatewayInput)
+    viewModelScope.launch {
+      _uiState.update { it.copy(isLoggingIn = true, loginError = null, unreachableError = null) }
+      preferences.saveGatewayUrl(normalized)
+      when (val result = repository.login(normalized, password)) {
+        is AuthResult.Success -> {
+          activeSessionPassword = password
+          preferences.savePassword(password)
+          _uiState.update {
+            it.copy(
+              isAuthenticated = true,
+              isDemoMode = false,
+              isLoggingIn = false,
+              isAutoConnecting = false,
+              requiresPasswordSetup = false,
+              loginError = null,
+              unreachableError = null,
+              loginDisabled = false,
+              speedHistory = emptyList(),
+              peakDownKbps = 0f,
+              peakUpKbps = 0f,
+            )
+          }
+          refreshAllData()
+          startPolling()
+        }
+        is AuthResult.WrongPassword -> {
+          val msg =
+            if (result.attemptsLeft != null) {
+              "Incorrect password. ${result.attemptsLeft} attempt(s) remaining before lockout."
+            } else {
+              "Incorrect admin password. Please check and try again."
+            }
+          _uiState.update { it.copy(isLoggingIn = false, loginError = msg) }
+        }
+        is AuthResult.LockedOut -> {
+          _uiState.update {
+            it.copy(isLoggingIn = false, loginError = result.message, loginDisabled = true)
+          }
+        }
+        is AuthResult.Unreachable -> {
+          _uiState.update {
+            it.copy(
+              isLoggingIn = false,
+              loginError =
+                "Cannot reach $normalized (${result.message}). Ensure you are connected to the router Wi-Fi.",
+            )
+          }
+        }
+      }
+    }
+  }
+
+  fun toggleDarkTheme() {
+    val next = !_uiState.value.userPrefs.darkTheme
+    viewModelScope.launch { preferences.setDarkTheme(next) }
+  }
+
+  fun updatePollingInterval(seconds: Int) {
+    viewModelScope.launch {
+      preferences.setPollingIntervalSec(seconds)
+      if (_uiState.value.isAuthenticated) {
+        startPolling()
+      }
+    }
+  }
+
+  fun startSpeedTest() {
+    if (_uiState.value.speedTest.isRunning) return
+    speedTestJob?.cancel()
+    speedTestJob =
+      viewModelScope.launch {
+        if (_uiState.value.isDemoMode) {
+          speedTestEngine.runDemoSimulation { next ->
+            _uiState.update { it.copy(speedTest = next) }
+          }
+        } else {
+          speedTestEngine.runTest { next ->
+            _uiState.update { it.copy(speedTest = next) }
+          }
+        }
+      }
+  }
+
+  fun stopSpeedTest() {
+    speedTestJob?.cancel()
+    speedTestJob = null
+    _uiState.update { it.copy(speedTest = SpeedTestState()) }
+  }
+
+  fun refreshAllData() {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isLoadingAll = true) }
+      try {
+        val status = repository.fetchStatus()
+        val qos = repository.fetchQos()
+        val wifi = repository.fetchWifi()
+        val wan = repository.fetchWan()
+        val tools = repository.fetchSysTools()
+        val powerSave =
+          try {
+            repository.fetchPowerSave()
+          } catch (e: SessionExpiredException) {
+            throw e
+          } catch (_: Exception) {
+            null
+          }
+        if (powerSave?.wifiTime?.wifiTimeEn?.isNotBlank() == true) {
+          currentWifiTimeEn = powerSave.wifiTime.wifiTimeEn
+        }
+        recordStatusSample(status)
+        _uiState.update {
+          it.copy(
+            isLoadingAll = false,
+            status = status,
+            devices = qos.onlineList,
+            macFilter = qos.macFilter,
+            wifi = wifi,
+            wan = wan,
+            sysTools = tools,
+            isLedEnabled = powerSave?.isLedOn ?: it.isLedEnabled,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isLoadingAll = false) }
+        _snackbarEvents.tryEmit("Refresh failed: ${e.localizedMessage ?: "Network error"}")
+      }
+    }
+  }
+
+  fun refreshDevices() {
+    viewModelScope.launch {
+      try {
+        val qos = repository.fetchQos()
+        _uiState.update {
+          it.copy(
+            devices = qos.onlineList,
+            macFilter = qos.macFilter,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _snackbarEvents.tryEmit("Failed to refresh devices: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun updateDeviceSearch(query: String) {
+    _uiState.update { it.copy(deviceSearch = query) }
+  }
+
+  fun updateDeviceFilter(filter: DeviceFilter) {
+    _uiState.update { it.copy(deviceFilter = filter) }
+  }
+
+  fun saveDeviceQos(
+    device: OnlineDeviceDto,
+    remark: String,
+    downLimitKbps: String,
+    upLimitKbps: String,
+    allowAccess: Boolean,
+  ) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val snapshot = _uiState.value
+        val res =
+          repository.updateDeviceQos(
+            currentDevices = snapshot.devices,
+            mac = device.qosListMac,
+            remark = remark.trim(),
+            downLimitKbps = downLimitKbps,
+            upLimitKbps = upLimitKbps,
+            allowAccess = allowAccess,
+          )
+        val qos = repository.fetchQos()
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            devices = qos.onlineList,
+            macFilter = qos.macFilter,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        val msg =
+          if (res.errCode == 0) {
+            if (allowAccess) "Updated ${remark.ifBlank { device.displayName }}"
+            else "Blocked ${remark.ifBlank { device.displayName }}"
+          } else {
+            "Router returned code ${res.errCode}"
+          }
+        _snackbarEvents.tryEmit(msg)
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Update failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun saveWifiBasicAndAdv(basic: WifiBasicCfgDto, adv: WifiAdvCfgDto) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val currentWifi = _uiState.value.wifi ?: repository.fetchWifi()
+        val res = repository.saveWifiSettings(currentWifi, basic, adv)
+        val latest = repository.fetchWifi()
+        val latestStatus = repository.fetchStatus()
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            wifi = latest,
+            status = latestStatus,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Wi-Fi settings saved" else "Save returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Failed to save Wi-Fi: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun saveGuestWifi(guest: WifiGuestDto) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val currentWifi = _uiState.value.wifi ?: repository.fetchWifi()
+        val res = repository.saveGuestWifi(currentWifi, guest)
+        val latest = repository.fetchWifi()
+        _uiState.update {
+          it.copy(isSaving = false, wifi = latest, apiLogs = repository.currentLogs())
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Guest Wi-Fi updated" else "Save returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Failed to update Guest Wi-Fi: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun toggleLedStatusQuick() {
+    if (_uiState.value.isLedToggling) return
+    val nextEnabled = !_uiState.value.isLedEnabled
+    viewModelScope.launch {
+      _uiState.update { it.copy(isLedToggling = true) }
+      try {
+        val res = repository.toggleLedStatus(nextEnabled, currentWifiTimeEn)
+        val fetched = runCatching { repository.fetchPowerSave() }.getOrNull()
+        if (fetched?.wifiTime?.wifiTimeEn?.isNotBlank() == true) {
+          currentWifiTimeEn = fetched.wifiTime.wifiTimeEn
+        }
+        _uiState.update {
+          it.copy(
+            isLedToggling = false,
+            isLedEnabled = if (res.errCode == 0) (fetched?.isLedOn ?: nextEnabled) else it.isLedEnabled,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        val msg =
+          if (res.errCode == 0) {
+            if (nextEnabled) "Router LEDs turned ON" else "Router LEDs turned OFF"
+          } else {
+            "LED update returned code ${res.errCode}"
+          }
+        _snackbarEvents.tryEmit(msg)
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isLedToggling = false) }
+        _snackbarEvents.tryEmit("LED toggle failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun saveWifiHardware(power: WifiPowerDto, beamforming: WifiBeamformingDto, wps: WifiWpsDto) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val currentWifi = _uiState.value.wifi ?: repository.fetchWifi()
+        val res = repository.saveWifiHardware(currentWifi, power, beamforming, wps)
+        val latest = repository.fetchWifi()
+        _uiState.update {
+          it.copy(isSaving = false, wifi = latest, apiLogs = repository.currentLogs())
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Signal, beamforming & WPS saved"
+          else "Save returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Save failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun triggerWpsPbc() {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val res = repository.triggerWpsPbc()
+        val latest = repository.fetchWifi()
+        _uiState.update {
+          it.copy(isSaving = false, wifi = latest, apiLogs = repository.currentLogs())
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "WPS PBC pairing triggered"
+          else "WPS PBC returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("WPS PBC failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun saveWanSettings(basic: WanBasicCfgDto, adv: WanAdvCfgDto) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val res = repository.saveWanConfig(basic, adv)
+        val latestWan = repository.fetchWan()
+        val latestStatus = repository.fetchStatus()
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            wan = latestWan,
+            status = latestStatus,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Internet WAN settings applied"
+          else "Router returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Failed to apply WAN config: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun saveLanSettings(lan: LanCfgDto) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val res = repository.saveLanConfig(lan)
+        val latestWan = repository.fetchWan()
+        _uiState.update {
+          it.copy(isSaving = false, wan = latestWan, apiLogs = repository.currentLogs())
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "LAN & DHCP settings saved"
+          else "Router returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Failed to save LAN settings: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun saveRemoteWeb(remoteWeb: RemoteWebDto) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val res = repository.saveRemoteWeb(remoteWeb)
+        val latest = repository.fetchSysTools()
+        _uiState.update {
+          it.copy(isSaving = false, sysTools = latest, apiLogs = repository.currentLogs())
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Remote Web management updated"
+          else "Router returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Save failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun changeAdminPassword(oldPwd: String, newPwd: String) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val res = repository.changeAdminPassword(oldPwd, newPwd)
+        _uiState.update { it.copy(isSaving = false, apiLogs = repository.currentLogs()) }
+        when (res.errCode) {
+          0 -> {
+            activeSessionPassword = newPwd
+            preferences.savePassword(newPwd)
+            _snackbarEvents.tryEmit("Admin password updated & saved for auto-login")
+          }
+          1 -> _snackbarEvents.tryEmit("Current admin password is incorrect")
+          else -> _snackbarEvents.tryEmit("Password update returned code ${res.errCode}")
+        }
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Error: ${e.localizedMessage ?: "Failed"}")
+      }
+    }
+  }
+
+  fun rebootRouter() {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        repository.rebootRouter()
+        pollingJob?.cancel()
+        _uiState.update { it.copy(isSaving = false, rebootCountdownSec = 35) }
+        for (sec in 35 downTo 1) {
+          delay(1000L)
+          _uiState.update { it.copy(rebootCountdownSec = sec - 1) }
+        }
+        _uiState.update { it.copy(rebootCountdownSec = null) }
+        if (!_uiState.value.isDemoMode) {
+          attemptSilentReauthOrAskPassword()
+        } else {
+          _snackbarEvents.tryEmit("Demo router reboot finished")
+        }
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false, rebootCountdownSec = null) }
+        _snackbarEvents.tryEmit("Reboot command error: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun runNetworkDiagnostic(targetHost: String) {
+    val host = targetHost.trim().ifEmpty { "8.8.8.8" }
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(isRunningDiagnostic = true, diagnosticOutput = "Probing $host...")
+      }
+      val report =
+        withContext(Dispatchers.IO) {
+          if (_uiState.value.isDemoMode) {
+            delay(450L)
+            buildString {
+              appendLine("Target: $host")
+              appendLine("Gateway: ${repository.getGatewayUrl()} (Reachable)")
+              appendLine("Probe 1: TCP:53 / DNS RTT = 11 ms")
+              appendLine("Probe 2: TCP:443 / HTTPS RTT = 14 ms")
+              appendLine("Status: Healthy (Demo Snapshot)")
+            }
+          } else {
+            val sb = StringBuilder()
+            sb.appendLine("Target: $host")
+            try {
+              val t0 = System.currentTimeMillis()
+              val addr = InetAddress.getByName(host)
+              val dnsMs = System.currentTimeMillis() - t0
+              sb.appendLine("Resolved IP: ${addr.hostAddress} (${dnsMs} ms)")
+
+              val port = if (host == "8.8.8.8" || host == "1.1.1.1") 53 else 80
+              val t1 = System.currentTimeMillis()
+              Socket().use { sock ->
+                sock.connect(InetSocketAddress(addr, port), 2500)
+              }
+              val tcpMs = System.currentTimeMillis() - t1
+              sb.appendLine("TCP port $port reachable in $tcpMs ms")
+            } catch (e: Exception) {
+              sb.appendLine("Probe failed: ${e.localizedMessage ?: "Unreachable"}")
+            }
+            sb.toString()
+          }
+        }
+      _uiState.update { it.copy(isRunningDiagnostic = false, diagnosticOutput = report.trim()) }
+    }
+  }
+
+  fun executeRawApi(method: String, endpoint: String, rawKeyValues: String) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val params =
+          rawKeyValues
+            .split("&", "\n")
+            .mapNotNull { pair ->
+              val idx = pair.indexOf('=')
+              if (idx > 0) {
+                pair.substring(0, idx).trim() to pair.substring(idx + 1).trim()
+              } else null
+            }
+            .toMap()
+        val response = repository.sendRawApi(method, endpoint, params)
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            rawApiResult = response,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update {
+          it.copy(isSaving = false, rawApiResult = "Error: ${e.localizedMessage ?: "Failed"}")
+        }
+      }
+    }
+  }
+
+  private fun startPolling() {
+    pollingJob?.cancel()
+    pollingJob =
+      viewModelScope.launch {
+        var tick = 0
+        while (isActive && _uiState.value.isAuthenticated) {
+          val intervalMs = (_uiState.value.userPrefs.pollingIntervalSec.coerceIn(2, 15)) * 1000L
+          delay(intervalMs)
+          tick++
+          try {
+            val status = repository.fetchStatus()
+            recordStatusSample(status)
+            _uiState.update {
+              it.copy(status = status, apiLogs = repository.currentLogs())
+            }
+            if (tick % 4 == 0) {
+              val alive = repository.makeAlive()
+              if (!alive && !_uiState.value.isDemoMode) {
+                handleSessionExpired()
+                break
+              }
+              val qos = repository.fetchQos()
+              _uiState.update {
+                it.copy(devices = qos.onlineList, macFilter = qos.macFilter)
+              }
+            }
+          } catch (_: SessionExpiredException) {
+            handleSessionExpired()
+            break
+          } catch (_: Exception) {
+            // Keep polling gracefully on transient LAN packet drops
+          }
+        }
+      }
+  }
+
+  private fun recordStatusSample(status: StatusResponse) {
+    val stats = status.statistics ?: return
+    val down = stats.statusDownSpeed.toFloatOrNull() ?: 0f
+    val up = stats.statusUpSpeed.toFloatOrNull() ?: 0f
+    val sample = SpeedSample(System.currentTimeMillis(), down, up)
+    _uiState.update { state ->
+      val nextHistory = (state.speedHistory + sample).takeLast(24)
+      state.copy(
+        speedHistory = nextHistory,
+        peakDownKbps = maxOf(state.peakDownKbps, down),
+        peakUpKbps = maxOf(state.peakUpKbps, up),
+      )
+    }
+  }
+
+  private fun handleSessionExpired() {
+    pollingJob?.cancel()
+    viewModelScope.launch {
+      attemptSilentReauthOrAskPassword()
+    }
+  }
+
+  private suspend fun attemptSilentReauthOrAskPassword() {
+    val saved = activeSessionPassword ?: preferences.getDecryptedPassword()
+    val gw = _uiState.value.userPrefs.gatewayUrl
+    if (!saved.isNullOrEmpty()) {
+      when (val res = repository.login(gw, saved)) {
+        is AuthResult.Success -> {
+          activeSessionPassword = saved
+          _uiState.update { it.copy(isAuthenticated = true, isSaving = false) }
+          refreshAllData()
+          startPolling()
+          return
+        }
+        is AuthResult.WrongPassword -> {
+          preferences.clearSavedPassword()
+          activeSessionPassword = null
+          _uiState.update {
+            RouterUiState(
+              userPrefs = it.userPrefs.copy(hasSavedPassword = false),
+              requiresPasswordSetup = true,
+              seenDevices = it.seenDevices,
+              loginError = "Router password changed. Please enter the new admin password.",
+            )
+          }
+          return
+        }
+        is AuthResult.LockedOut -> {
+          _uiState.update {
+            RouterUiState(
+              userPrefs = it.userPrefs,
+              requiresPasswordSetup = true,
+              seenDevices = it.seenDevices,
+              loginError = res.message,
+              loginDisabled = true,
+            )
+          }
+          return
+        }
+        is AuthResult.Unreachable -> {
+          _uiState.update {
+            RouterUiState(
+              userPrefs = it.userPrefs,
+              seenDevices = it.seenDevices,
+              unreachableError = "Router unreachable at $gw. Tap Retry once connected.",
+            )
+          }
+          return
+        }
+      }
+    }
+
+    _uiState.update {
+      RouterUiState(
+        userPrefs = it.userPrefs,
+        requiresPasswordSetup = true,
+        seenDevices = it.seenDevices,
+        loginError = "Enter admin password to connect.",
+      )
+    }
+  }
+}
+
+class RouterViewModelFactory(private val preferences: RouterPreferences) : ViewModelProvider.Factory {
+  @Suppress("UNCHECKED_CAST")
+  override fun <T : ViewModel> create(modelClass: Class<T>): T {
+    val repository = RouterRepository(RouterApiClient())
+    return RouterViewModel(repository, preferences) as T
+  }
+}

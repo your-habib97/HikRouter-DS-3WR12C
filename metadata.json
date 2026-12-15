@@ -1,0 +1,6 @@
+{
+  "name": "HikRouter",
+  "description": "Native Android router management console for Hikvision DS-3WR12C (192.168.0.1)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

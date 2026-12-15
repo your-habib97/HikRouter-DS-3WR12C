@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">HikRouter</string>
+    <string name="router_model_label">Hikvision DS-3WR12C</string>
+    <string name="default_gateway_url">http://192.168.0.1</string>
+    <string name="login_subtitle">Connect directly to your local router over Wi-Fi</string>
+    <string name="gateway_url_label">Router Gateway URL</string>
+    <string name="admin_password_label">Admin Password</string>
+    <string name="connect_button">Connect to Router</string>
+    <string name="demo_preview_button">Preview UI (Demo Snapshot)</string>
+    <string name="demo_banner_text">DEMO PREVIEW — Simulated DS-3WR12C Data (Not connected to 192.168.0.1)</string>
+    <string name="exit_demo">Exit Demo</string>
+    <string name="nav_dashboard">Home</string>
+    <string name="nav_devices">Devices</string>
+    <string name="nav_wifi">Wi-Fi</string>
+    <string name="nav_internet">Internet</string>
+    <string name="nav_tools">Tools</string>
+    <string name="error_unreachable">Cannot reach router. Ensure your phone is connected to the router Wi-Fi.</string>
+    <string name="error_wrong_password">Incorrect admin password.</string>
+    <string name="error_locked_out">Too many failed attempts. Router login temporarily locked.</string>
+</resources>

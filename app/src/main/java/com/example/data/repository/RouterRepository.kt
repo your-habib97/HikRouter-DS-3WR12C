@@ -1,0 +1,292 @@
+package com.example.data.repository
+
+import com.example.data.model.ApiLogEntry
+import com.example.data.model.LanCfgDto
+import com.example.data.model.OnlineDeviceDto
+import com.example.data.model.PowerSaveResponse
+import com.example.data.model.QosResponse
+import com.example.data.model.RemoteWebDto
+import com.example.data.model.RouterActionResponse
+import com.example.data.model.StatusResponse
+import com.example.data.model.SysToolsResponse
+import com.example.data.model.WanAdvCfgDto
+import com.example.data.model.WanBasicCfgDto
+import com.example.data.model.WanResponse
+import com.example.data.model.WifiAdvCfgDto
+import com.example.data.model.WifiBasicCfgDto
+import com.example.data.model.WifiBeamformingDto
+import com.example.data.model.WifiGuestDto
+import com.example.data.model.WifiPowerDto
+import com.example.data.model.WifiResponse
+import com.example.data.model.WifiWpsDto
+import com.example.data.network.AuthResult
+import com.example.data.network.RouterApiClient
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+class RouterRepository(private val apiClient: RouterApiClient) {
+
+  private val demoProvider = DemoSnapshotProvider()
+
+  private val _isDemoMode = MutableStateFlow(false)
+  val isDemoMode: StateFlow<Boolean> = _isDemoMode.asStateFlow()
+
+  val apiLogs: StateFlow<List<ApiLogEntry>> = apiClient.apiLogs
+
+  fun setGatewayUrl(url: String) {
+    apiClient.baseUrl = url.trim().trimEnd('/')
+  }
+
+  fun getGatewayUrl(): String = apiClient.baseUrl
+
+  fun currentLogs(): List<ApiLogEntry> {
+    return if (_isDemoMode.value) demoProvider.logs() else apiClient.apiLogs.value
+  }
+
+  suspend fun login(gatewayUrl: String, plainPassword: String): AuthResult {
+    _isDemoMode.value = false
+    setGatewayUrl(gatewayUrl)
+    return apiClient.login(plainPassword)
+  }
+
+  suspend fun logout() {
+    _isDemoMode.value = false
+    apiClient.clearSession()
+  }
+
+  suspend fun makeAlive(): Boolean {
+    return if (_isDemoMode.value) true else apiClient.makeAlive()
+  }
+
+  suspend fun fetchStatus(): StatusResponse {
+    return if (_isDemoMode.value) demoProvider.getStatus() else apiClient.getStatus()
+  }
+
+  suspend fun fetchQos(): QosResponse {
+    return if (_isDemoMode.value) demoProvider.getQos() else apiClient.getQos()
+  }
+
+  suspend fun fetchWifi(): WifiResponse {
+    return if (_isDemoMode.value) demoProvider.getWifi() else apiClient.getWifi()
+  }
+
+  suspend fun fetchWan(): WanResponse {
+    return if (_isDemoMode.value) demoProvider.getWan() else apiClient.getWan()
+  }
+
+  suspend fun fetchSysTools(): SysToolsResponse {
+    return if (_isDemoMode.value) demoProvider.getSysTools() else apiClient.getSysTools()
+  }
+
+  suspend fun fetchPowerSave(): PowerSaveResponse {
+    return if (_isDemoMode.value) demoProvider.getPowerSave() else apiClient.getPowerSave()
+  }
+
+  suspend fun updateDeviceQos(
+    currentDevices: List<OnlineDeviceDto>,
+    mac: String,
+    remark: String,
+    downLimitKbps: String,
+    upLimitKbps: String,
+    allowAccess: Boolean,
+  ): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.updateDeviceQos(mac, remark, downLimitKbps, upLimitKbps, allowAccess)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      OnlineQosPayloadCodec.buildSetQosFormParams(
+        currentDevices = currentDevices,
+        targetMac = mac,
+        targetRemark = remark,
+        targetDownLimitKbps = downLimitKbps,
+        targetUpLimitKbps = upLimitKbps,
+        targetAllowAccess = allowAccess,
+      )
+    return apiClient.postForm("/goform/setQos", params)
+  }
+
+  suspend fun saveWifiSettings(
+    currentWifi: WifiResponse?,
+    basic: WifiBasicCfgDto,
+    adv: WifiAdvCfgDto,
+  ): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.updateWifiBasic(basic, adv)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      WifiPayloadCodec.buildSetWifiFormParams(
+        basic = basic,
+        guest = currentWifi?.wifiGuest ?: WifiGuestDto(),
+        power = currentWifi?.wifiPower ?: WifiPowerDto(),
+        adv = adv,
+        beamforming = currentWifi?.wifiBeamforming ?: WifiBeamformingDto(),
+        wps = currentWifi?.wifiWPS ?: WifiWpsDto(),
+      )
+    return apiClient.postForm("/goform/setwifi", params)
+  }
+
+  suspend fun saveGuestWifi(
+    currentWifi: WifiResponse?,
+    guest: WifiGuestDto,
+  ): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.updateWifiGuest(guest)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      WifiPayloadCodec.buildSetWifiFormParams(
+        basic = currentWifi?.wifiBasicCfg ?: WifiBasicCfgDto(),
+        guest = guest,
+        power = currentWifi?.wifiPower ?: WifiPowerDto(),
+        adv = currentWifi?.wifiAdvCfg ?: WifiAdvCfgDto(),
+        beamforming = currentWifi?.wifiBeamforming ?: WifiBeamformingDto(),
+        wps = currentWifi?.wifiWPS ?: WifiWpsDto(),
+      )
+    return apiClient.postForm("/goform/setwifi", params)
+  }
+
+  suspend fun toggleLedStatus(enable: Boolean, wifiTimeEn: String = "false"): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.setLedEnabled(enable)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      linkedMapOf(
+        "module1" to "LEDControl",
+        "LEDStatus" to if (enable) "0" else "1",
+        "module2" to "wifiTime",
+        "wifiTimeEn" to wifiTimeEn.ifBlank { "false" },
+      )
+    return apiClient.postForm("/goform/setPowerSave", params)
+  }
+
+  suspend fun saveWifiHardware(
+    currentWifi: WifiResponse?,
+    power: WifiPowerDto,
+    beamforming: WifiBeamformingDto,
+    wps: WifiWpsDto,
+  ): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.updateWifiHardware(power, beamforming, wps)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      WifiPayloadCodec.buildSetWifiFormParams(
+        basic = currentWifi?.wifiBasicCfg ?: WifiBasicCfgDto(),
+        guest = currentWifi?.wifiGuest ?: WifiGuestDto(),
+        power = power,
+        adv = currentWifi?.wifiAdvCfg ?: WifiAdvCfgDto(),
+        beamforming = beamforming,
+        wps = wps,
+      )
+    return apiClient.postForm("/goform/setwifi", params)
+  }
+
+  suspend fun triggerWpsPbc(): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.recordDemoLog("POST", "/goform/setWifiWps", "action=pbc")
+      return RouterActionResponse(errCode = 0)
+    }
+    return apiClient.postForm(
+      "/goform/setWifiWps",
+      mapOf("action" to "pbc"),
+    )
+  }
+
+  suspend fun saveWanConfig(basic: WanBasicCfgDto, adv: WanAdvCfgDto): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.updateWan(basic, adv)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      mutableMapOf(
+        "module1" to "wanBasicCfg",
+        "wanType" to basic.wanType,
+        "wanPPPoEUser" to basic.wanPPPoEUser,
+        "wanPPPoEPwd" to basic.wanPPPoEPwd,
+        "wanIP" to basic.wanIP,
+        "wanMask" to basic.wanMask,
+        "wanGateway" to basic.wanGateway,
+        "wanDns1" to basic.wanDns1,
+        "wanDns2" to basic.wanDns2,
+        "module2" to "wanAdvCfg",
+        "wanMTU" to adv.wanMTU,
+        "wanSpeed" to adv.wanSpeed,
+        "macClone" to adv.macClone,
+        "macCurrentWan" to adv.macCurrentWan,
+      )
+    return apiClient.postForm("/goform/setWizard", params)
+  }
+
+  suspend fun saveLanConfig(lan: LanCfgDto): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.updateLan(lan)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      mapOf(
+        "module1" to "lanCfg",
+        "lanIP" to lan.lanIP,
+        "lanMask" to lan.lanMask,
+        "dhcpEn" to lan.dhcpEn,
+        "lanDhcpStartIP" to lan.lanDhcpStartIP,
+        "lanDhcpEndIP" to lan.lanDhcpEndIP,
+        "lanDns1" to lan.lanDns1,
+        "lanDns2" to lan.lanDns2,
+      )
+    return apiClient.postForm("/goform/setSysTools", params)
+  }
+
+  suspend fun saveRemoteWeb(remoteWeb: RemoteWebDto): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.updateRemoteWeb(remoteWeb)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      mapOf(
+        "module1" to "remoteWeb",
+        "remoteWebEn" to remoteWeb.remoteWebEn,
+        "remoteWebType" to remoteWeb.remoteWebType,
+        "remoteWebIP" to remoteWeb.remoteWebIP,
+        "remoteWebPort" to remoteWeb.remoteWebPort,
+      )
+    return apiClient.postForm("/goform/setSysTools", params)
+  }
+
+  suspend fun changeAdminPassword(oldPwd: String, newPwd: String): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.recordDemoLog("POST", "/goform/setSysTools", "module1=loginAuth&sysPwd=***")
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      mapOf(
+        "module1" to "loginAuth",
+        "oldPwd" to com.example.data.crypto.RouterAuthCrypto.base64Utf8(oldPwd),
+        "newPwd" to com.example.data.crypto.RouterAuthCrypto.base64Utf8(newPwd),
+      )
+    return apiClient.postForm("/goform/setSysTools", params)
+  }
+
+  suspend fun rebootRouter(): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.recordDemoLog("POST", "/goform/setSysTools", "action=reboot")
+      return RouterActionResponse(errCode = 100)
+    }
+    return apiClient.postForm("/goform/setSysTools", mapOf("action" to "reboot"))
+  }
+
+  suspend fun sendRawApi(
+    method: String,
+    path: String,
+    params: Map<String, String>,
+  ): String {
+    if (_isDemoMode.value) {
+      demoProvider.recordDemoLog(method, path, params.entries.joinToString("&") { "${it.key}=${it.value}" })
+      return "{\n  \"demoMode\": true,\n  \"endpoint\": \"$path\",\n  \"errCode\": 0\n}"
+    }
+    return apiClient.sendRawRequest(method, path, params)
+  }
+}

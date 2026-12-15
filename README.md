@@ -1,11 +1,65 @@
-<div align="center">
+# HikRouter (`v12`)
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Native Android (Kotlin + Jetpack Compose + Material 3) router management app for the **Hikvision DS-3WR12C** (`192.168.0.1`), built to give full mobile control without needing Desktop Mode in a browser.
 
-  <h1>Built with AI Studio</h2>
+Includes a companion **Manifest V3 Auto-Login Browser Extension** (`browser-extension/`) for Mises Browser and Chromium browsers.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+---
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Download
 
-</div>
+Download the latest APK and browser extension directly from the **[Releases](../../releases)** page:
+
+- **Android App:** `HikRouter-v12-debug.apk`
+- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v12.zip`
+
+---
+
+## Features
+
+- **Home Dashboard**
+  - Live WAN status, uptime, firmware version, and real-time download/upload speed chart.
+  - One-tap **Router LED Control** (`ON` / `OFF`) and quick reboot.
+- **Connected Devices & QoS**
+  - Filter devices by `All`, `5 GHz`, `2.4 GHz`, `Wired`, or `Blocked`.
+  - Search connected clients, edit device nicknames, set download/upload speed caps, or block/unblock internet access safely without touching Wi-Fi MAC filter tables.
+- **Wi-Fi Settings**
+  - Independent or unified **2.4 GHz & 5 GHz** configuration (SSID, password, security mode, hidden SSID, scannable Wi-Fi QR code).
+  - Dynamic **2.4 GHz (1–13)** and bandwidth-aware **5 GHz** channel & width selection (`20/40`, `20/40/80`).
+  - **Guest Wi-Fi** with unified/separate band support, validity (`4 hours`, `8 hours`, `Always`), and shared download speed limit (`Unlimited`, `2/4/8 Mbps`, or custom).
+  - **Signal Strength** (`High`/`Medium`/`Low` on 2.4 GHz, `High`/`Low` on 5 GHz), **Beamforming**, and **WPS** (`PIN` & `Start PBC`).
+- **Internet & System Tools**
+  - WAN (PPPoE / DHCP / Static) and LAN / DHCP configuration.
+  - Built-in speed test, network probe diagnostics, remote web settings, admin password change, and live router API request logs.
+- **Mises / Chromium Auto-Login Extension**
+  - Locally stores your router password and automatically signs in at `http://192.168.0.1/`.
+
+---
+
+## Browser Extension Installation (Mises Browser)
+
+1. Download `hikrouter-auto-login-v12.zip` from **[Releases](../../releases)**.
+2. Open **Mises Browser** -> **Menu** -> **Extensions**.
+3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v12.zip`.
+4. Open **HikRouter Auto Login** from Extensions, enter your router admin password once, and tap **Save Password**.
+
+---
+
+## Build from Source
+
+- **Requirements:** Android SDK (compileSdk 36, minSdk 24), JDK 17+
+- **Build Debug APK:**
+  ```bash
+  ./gradlew :app:assembleDebug
+  ```
+- **Run Unit Tests:**
+  ```bash
+  ./gradlew :app:testDebugUnitTest --tests "com.example.RouterAuthCryptoTest"
+  ```
+
+---
+
+## Privacy & Security
+
+- Communicates directly with your local router (`http://192.168.0.1`) over LAN.
+- Saved admin credentials are encrypted on-device with Android Keystore and never leave your local network.
