@@ -210,6 +210,8 @@ fun HikRouterApp(viewModel: RouterViewModel) {
                       onFilterChange = viewModel::updateDeviceFilter,
                       onRefresh = viewModel::refreshDevices,
                       onSaveDeviceQos = viewModel::saveDeviceQos,
+                      onAddBlacklistMac = viewModel::addBlacklistMac,
+                      onUnblockBlacklisted = viewModel::unblockBlacklistedMac,
                     )
                   }
                   composable(RouterRoutes.WIFI) {

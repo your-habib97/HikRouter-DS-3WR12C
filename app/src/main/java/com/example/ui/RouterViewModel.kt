@@ -419,6 +419,7 @@ class RouterViewModel(
         val res =
           repository.updateDeviceQos(
             currentDevices = snapshot.devices,
+            currentMacFilter = snapshot.macFilter,
             mac = device.qosListMac,
             remark = remark.trim(),
             downLimitKbps = downLimitKbps,
@@ -431,13 +432,14 @@ class RouterViewModel(
             isSaving = false,
             devices = qos.onlineList,
             macFilter = qos.macFilter,
+            nat = it.nat?.copy(macFilter = qos.macFilter ?: it.nat.macFilter),
             apiLogs = repository.currentLogs(),
           )
         }
         val msg =
           if (res.errCode == 0) {
             if (allowAccess) "Updated ${remark.ifBlank { device.displayName }}"
-            else "Blocked ${remark.ifBlank { device.displayName }}"
+            else "Blacklisted ${remark.ifBlank { device.displayName }}"
           } else {
             "Router returned code ${res.errCode}"
           }
@@ -447,6 +449,88 @@ class RouterViewModel(
       } catch (e: Exception) {
         _uiState.update { it.copy(isSaving = false) }
         _snackbarEvents.tryEmit("Update failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun unblockBlacklistedMac(item: MacFilterItemDto) {
+    if (_uiState.value.isSaving) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val snapshot = _uiState.value
+        val res =
+          repository.unblockBlacklistedMac(
+            currentDevices = snapshot.devices,
+            currentMacFilter = snapshot.macFilter,
+            mac = item.mac,
+          )
+        val qos = repository.fetchQos()
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            devices = qos.onlineList,
+            macFilter = qos.macFilter,
+            nat = it.nat?.copy(macFilter = qos.macFilter ?: it.nat.macFilter),
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Unblocked ${item.displayName}"
+          else "Router returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Unblock failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun addBlacklistMac(mac: String, remark: String) {
+    if (_uiState.value.isSaving) return
+    val cleanMac = mac.trim().lowercase()
+    val cleanRemark = remark.trim()
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val currentNat = _uiState.value.nat ?: repository.fetchNat()
+        val existingDenied =
+          currentNat.macFilter
+            ?.macFilterList
+            .orEmpty()
+            .filter { !it.isWhitelist }
+            .filterNot { it.mac.trim().equals(cleanMac, ignoreCase = true) }
+        val updatedBlacklist =
+          existingDenied +
+            MacFilterItemDto(
+              hostname = "",
+              remark = cleanRemark,
+              mac = cleanMac,
+              filterMode = "deny",
+            )
+        val res = repository.saveBlacklistMacs(currentNat, updatedBlacklist)
+        val latestNat = runCatching { repository.fetchNat() }.getOrNull() ?: currentNat
+        val latestQos = runCatching { repository.fetchQos() }.getOrNull()
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            nat = latestNat,
+            devices = latestQos?.onlineList ?: it.devices,
+            macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Blacklisted ${cleanRemark.ifBlank { cleanMac.uppercase() }}"
+          else "Router returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Blacklist failed: ${e.localizedMessage ?: "Error"}")
       }
     }
   }

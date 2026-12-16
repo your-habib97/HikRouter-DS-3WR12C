@@ -155,6 +155,38 @@ object RouterFormatters {
       else -> "Zone $code"
     }
   }
+
+  fun parseSpeedCapToKbps(input: String, unit: SpeedCapUnit): String {
+    val parsed = input.trim().toDoubleOrNull() ?: return "38528.00"
+    if (parsed <= 0.0) return "38528.00"
+    val kbps = if (unit == SpeedCapUnit.MB) parsed * 1024.0 else parsed
+    return kotlin.math.round(kbps).toInt().coerceIn(1, 38528).toString()
+  }
+
+  fun formatSpeedCapForInput(kbpsRaw: String, unit: SpeedCapUnit): String {
+    val kbps = kbpsRaw.trim().toDoubleOrNull() ?: return ""
+    if (kbps <= 0.0 || kbps >= 35000.0) return ""
+    return when (unit) {
+      SpeedCapUnit.KB -> kotlin.math.round(kbps).toInt().toString()
+      SpeedCapUnit.MB -> {
+        val mb = kbps / 1024.0
+        val rounded = kotlin.math.round(mb * 100.0) / 100.0
+        if (rounded % 1.0 == 0.0) rounded.toInt().toString()
+        else String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+      }
+    }
+  }
+
+  fun convertSpeedCapInput(input: String, from: SpeedCapUnit, to: SpeedCapUnit): String {
+    if (from == to || input.isBlank()) return input
+    val kbps = parseSpeedCapToKbps(input, from)
+    return formatSpeedCapForInput(kbps, to)
+  }
+}
+
+enum class SpeedCapUnit(val label: String) {
+  KB("KB/s"),
+  MB("MB/s"),
 }
 
 val ColorSchemeSuccess = Color(0xFF10B981)

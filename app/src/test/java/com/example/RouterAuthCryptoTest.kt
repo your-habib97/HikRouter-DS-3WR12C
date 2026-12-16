@@ -22,6 +22,7 @@ import com.example.data.repository.OnlineQosPayloadCodec
 import com.example.data.repository.SysToolsPayloadCodec
 import com.example.data.repository.WifiPayloadCodec
 import com.example.util.RouterFormatters
+import com.example.util.SpeedCapUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,6 +71,12 @@ class RouterAuthCryptoTest {
     assertFalse(RouterFormatters.isValidIpv4("192.168.0"))
     assertEquals("(GMT+06:00) Astana, Dhaka", RouterFormatters.formatTimeZone("51"))
     assertEquals("Zone 99", RouterFormatters.formatTimeZone("99"))
+    assertEquals("1536", RouterFormatters.parseSpeedCapToKbps("1.5", SpeedCapUnit.MB))
+    assertEquals("2048", RouterFormatters.parseSpeedCapToKbps("2", SpeedCapUnit.MB))
+    assertEquals("38528.00", RouterFormatters.parseSpeedCapToKbps("", SpeedCapUnit.MB))
+    assertEquals("1.5", RouterFormatters.formatSpeedCapForInput("1536", SpeedCapUnit.MB))
+    assertEquals("1024", RouterFormatters.convertSpeedCapInput("1", SpeedCapUnit.MB, SpeedCapUnit.KB))
+    assertEquals("2.5", RouterFormatters.convertSpeedCapInput("2560", SpeedCapUnit.KB, SpeedCapUnit.MB))
   }
 
   @Test
@@ -87,30 +94,90 @@ class RouterAuthCryptoTest {
         OnlineDeviceDto(
           qosListHostname = "Unknown",
           qosListRemark = "",
-          qosListMac = "3e:e7:e4:a1:e5:72",
+          qosListMac = "fa:d4:63:70:63:07",
           qosListDownLimit = "38528.00",
           qosListUpLimit = "38528.00",
           qosListAccess = "true",
         ),
       )
 
-    val params =
-      OnlineQosPayloadCodec.buildSetQosFormParams(
-        currentDevices = devices,
-        targetMac = "96:94:db:17:58:61",
-        targetRemark = "Habib 5",
-        targetDownLimitKbps = "64",
-        targetUpLimitKbps = "512",
-        targetAllowAccess = false,
+    val existingMacFilter =
+      MacFilterDto(
+        curFilterMode = "deny",
+        macFilterList =
+          listOf(
+            MacFilterItemDto(
+              hostname = "realme-C25s",
+              remark = "Ma",
+              mac = "e4:b5:03:09:0a:d3",
+              filterMode = "pass",
+            )
+          ),
       )
 
-    assertEquals("onlineList", params["module1"])
-    assertFalse(params.containsKey("module2"))
-    assertFalse(params.containsKey("macFilterList"))
-    val lines = params["onlineList"].orEmpty().split("\n")
-    assertEquals(2, lines.size)
-    assertEquals("realme-10-Pro-5G\tHabib 5\t96:94:db:17:58:61\t64\t512\tfalse", lines[0])
-    assertEquals("Unknown\t\t3e:e7:e4:a1:e5:72\t38528.00\t38528.00\ttrue", lines[1])
+    // 1. Update speed limit on online device -> stays in onlineList, macFilterList stays empty (keeps pass entries untouched)
+    val updateSpeedParams =
+      OnlineQosPayloadCodec.buildSetQosFormParams(
+        currentDevices = devices,
+        currentMacFilter = existingMacFilter,
+        targetMac = "96:94:db:17:58:61",
+        targetRemark = "Habib 5",
+        targetDownLimitKbps = "1024",
+        targetUpLimitKbps = "512",
+        targetAllowAccess = true,
+      )
+    assertEquals("onlineList", updateSpeedParams["module1"])
+    assertEquals("macFilter", updateSpeedParams["module2"])
+    assertEquals("", updateSpeedParams["macFilterList"])
+    val speedLines = updateSpeedParams["onlineList"].orEmpty().split("\n")
+    assertEquals(2, speedLines.size)
+    assertEquals("realme-10-Pro-5G\tHabib 5\t96:94:db:17:58:61\t1024\t512\ttrue", speedLines[0])
+    assertEquals("Unknown\t\tfa:d4:63:70:63:07\t38528.00\t38528.00\ttrue", speedLines[1])
+
+    // 2. Block target device in Blacklist mode -> removed from onlineList and appended to module2=macFilter
+    val blockParams =
+      OnlineQosPayloadCodec.buildSetQosFormParams(
+        currentDevices = devices,
+        currentMacFilter = existingMacFilter,
+        targetMac = "fa:d4:63:70:63:07",
+        targetRemark = "",
+        targetDownLimitKbps = "38528.00",
+        targetUpLimitKbps = "38528.00",
+        targetAllowAccess = false,
+      )
+    assertEquals(
+      "realme-10-Pro-5G\tHabib\t96:94:db:17:58:61\t38528.00\t38528.00\ttrue",
+      blockParams["onlineList"],
+    )
+    assertEquals("Unknown\t\tfa:d4:63:70:63:07\t0\t0\tfalse", blockParams["macFilterList"])
+
+    // 3. Unblock previously blacklisted offline device -> onlineList unchanged, macFilterList removes target
+    val afterBlockFilter =
+      existingMacFilter.copy(
+        macFilterList =
+          existingMacFilter.macFilterList +
+            MacFilterItemDto(
+              hostname = "Unknown",
+              remark = "",
+              mac = "fa:d4:63:70:63:07",
+              filterMode = "deny",
+            )
+      )
+    val unblockParams =
+      OnlineQosPayloadCodec.buildSetQosFormParams(
+        currentDevices = listOf(devices.first()),
+        currentMacFilter = afterBlockFilter,
+        targetMac = "fa:d4:63:70:63:07",
+        targetRemark = "",
+        targetDownLimitKbps = "38528.00",
+        targetUpLimitKbps = "38528.00",
+        targetAllowAccess = true,
+      )
+    assertEquals(
+      "realme-10-Pro-5G\tHabib\t96:94:db:17:58:61\t38528.00\t38528.00\ttrue",
+      unblockParams["onlineList"],
+    )
+    assertEquals("", unblockParams["macFilterList"])
   }
 
   @Test
@@ -217,6 +284,14 @@ class RouterAuthCryptoTest {
   fun natPayloadCodecMatchesExactRouterModules() {
     val currentNat =
       NatResponse(
+        staticIPList =
+          listOf(
+            StaticIpBindingDto(
+              staticIP = "192.168.0.195",
+              staticMac = "e4:b5:03:09:0a:d3",
+              staticRemark = "Ma",
+            )
+          ),
         macFilter =
           MacFilterDto(
             curFilterMode = "deny",
@@ -227,22 +302,21 @@ class RouterAuthCryptoTest {
                   remark = "Ma",
                   mac = "e4:b5:03:09:0a:d3",
                   filterMode = "pass",
-                )
+                ),
+                MacFilterItemDto(
+                  hostname = "",
+                  remark = "Me",
+                  mac = "A6:CF:73:1C:24:2E",
+                  filterMode = "deny",
+                ),
               ),
-          )
+          ),
       )
 
     val populated =
       NatPayloadCodec.buildSetNatFormParams(
         currentNat = currentNat,
-        updatedStaticList =
-          listOf(
-            StaticIpBindingDto(
-              staticIP = "192.168.0.195",
-              staticMac = "e4:b5:03:09:0a:d3",
-              staticRemark = "Ma",
-            )
-          ),
+        updatedStaticList = currentNat.staticIPList,
       )
 
     assertEquals(
@@ -259,7 +333,7 @@ class RouterAuthCryptoTest {
       populated.keys.toList(),
     )
     assertEquals("deny", populated["filterMode"])
-    assertEquals("", populated["macFilterList"])
+    assertEquals("\tMe\tA6:CF:73:1C:24:2E\n", populated["macFilterList"])
     assertEquals("192.168.0.195\tE4:B5:03:09:0A:D3\tMa\n", populated["staticList"])
     assertEquals("true", populated["upnpEn"])
     assertEquals("true", populated["pingEn"])
@@ -268,7 +342,9 @@ class RouterAuthCryptoTest {
       NatPayloadCodec.buildSetNatFormParams(
         currentNat = currentNat,
         updatedStaticList = emptyList(),
+        updatedBlacklistItems = emptyList(),
       )
     assertEquals("", cleared["staticList"])
+    assertEquals("", cleared["macFilterList"])
   }
 }

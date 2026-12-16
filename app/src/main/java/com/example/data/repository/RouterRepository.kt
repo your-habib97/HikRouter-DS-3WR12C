@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.model.ApiLogEntry
 import com.example.data.model.LanCfgDto
+import com.example.data.model.MacFilterDto
 import com.example.data.model.NatResponse
 import com.example.data.model.OnlineDeviceDto
 import com.example.data.model.PowerSaveResponse
@@ -90,6 +91,7 @@ class RouterRepository(private val apiClient: RouterApiClient) {
 
   suspend fun updateDeviceQos(
     currentDevices: List<OnlineDeviceDto>,
+    currentMacFilter: MacFilterDto?,
     mac: String,
     remark: String,
     downLimitKbps: String,
@@ -103,6 +105,7 @@ class RouterRepository(private val apiClient: RouterApiClient) {
     val params =
       OnlineQosPayloadCodec.buildSetQosFormParams(
         currentDevices = currentDevices,
+        currentMacFilter = currentMacFilter,
         targetMac = mac,
         targetRemark = remark,
         targetDownLimitKbps = downLimitKbps,
@@ -110,6 +113,22 @@ class RouterRepository(private val apiClient: RouterApiClient) {
         targetAllowAccess = allowAccess,
       )
     return apiClient.postForm("/goform/setQos", params)
+  }
+
+  suspend fun unblockBlacklistedMac(
+    currentDevices: List<OnlineDeviceDto>,
+    currentMacFilter: MacFilterDto?,
+    mac: String,
+  ): RouterActionResponse {
+    return updateDeviceQos(
+      currentDevices = currentDevices,
+      currentMacFilter = currentMacFilter,
+      mac = mac,
+      remark = "",
+      downLimitKbps = "38528.00",
+      upLimitKbps = "38528.00",
+      allowAccess = true,
+    )
   }
 
   suspend fun saveWifiSettings(
@@ -298,7 +317,19 @@ class RouterRepository(private val apiClient: RouterApiClient) {
       demoProvider.updateStaticIpList(bindings)
       return RouterActionResponse(errCode = 0)
     }
-    val params = NatPayloadCodec.buildSetNatFormParams(currentNat, bindings)
+    val params = NatPayloadCodec.buildSetNatFormParams(currentNat, updatedStaticList = bindings)
+    return apiClient.postForm("/goform/setNAT", params)
+  }
+
+  suspend fun saveBlacklistMacs(
+    currentNat: NatResponse?,
+    blacklistItems: List<com.example.data.model.MacFilterItemDto>,
+  ): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.updateBlacklistFromNat(blacklistItems)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params = NatPayloadCodec.buildSetNatFormParams(currentNat, updatedBlacklistItems = blacklistItems)
     return apiClient.postForm("/goform/setNAT", params)
   }
 

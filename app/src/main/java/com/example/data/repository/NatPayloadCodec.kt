@@ -1,28 +1,46 @@
 package com.example.data.repository
 
 import com.example.data.model.MacFilterDto
+import com.example.data.model.MacFilterItemDto
 import com.example.data.model.NatResponse
 import com.example.data.model.StaticIpBindingDto
 
 object NatPayloadCodec {
 
+  private fun sanitizeField(value: String): String =
+    value.replace("\t", " ").replace("\n", " ").replace("\r", "").trim()
+
   fun buildSetNatFormParams(
     currentNat: NatResponse?,
-    updatedStaticList: List<StaticIpBindingDto>,
+    updatedStaticList: List<StaticIpBindingDto> = currentNat?.staticIPList.orEmpty(),
+    updatedBlacklistItems: List<MacFilterItemDto>? = null,
   ): Map<String, String> {
     val macFilter = currentNat?.macFilter ?: MacFilterDto()
     val filterMode = macFilter.curFilterMode.ifBlank { "deny" }
+
+    val activeFilterItems =
+      updatedBlacklistItems
+        ?: macFilter.macFilterList.filter { it.filterMode.equals(filterMode, ignoreCase = true) }
+
     val activeFilterRows =
-      macFilter.macFilterList
-        .filter { it.filterMode.equals(filterMode, ignoreCase = true) }
-        .joinToString("\n") { "${it.mac.trim()}\t${it.remark.trim()}" }
+      if (activeFilterItems.isEmpty()) {
+        ""
+      } else {
+        activeFilterItems.joinToString("\n") { item ->
+          val host =
+            sanitizeField(item.hostname).takeUnless { it.equals("Unknown", ignoreCase = true) }.orEmpty()
+          val rem = sanitizeField(item.remark)
+          val mac = item.mac.trim().uppercase()
+          "$host\t$rem\t$mac"
+        } + "\n"
+      }
 
     val staticListPayload =
       if (updatedStaticList.isEmpty()) {
         ""
       } else {
         updatedStaticList.joinToString("\n") { item ->
-          "${item.staticIP.trim()}\t${item.staticMac.trim().uppercase()}\t${item.staticRemark.trim()}"
+          "${item.staticIP.trim()}\t${item.staticMac.trim().uppercase()}\t${sanitizeField(item.staticRemark)}"
         } + "\n"
       }
 

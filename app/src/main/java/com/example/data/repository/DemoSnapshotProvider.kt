@@ -388,20 +388,36 @@ class DemoSnapshotProvider {
     upLimitKbps: String,
     allowAccess: Boolean,
   ) {
-    val idx = devices.indexOfFirst { it.qosListMac.equals(mac, ignoreCase = true) }
-    if (idx >= 0) {
-      val current = devices[idx]
-      devices[idx] =
-        current.copy(
-          qosListRemark = remark,
-          qosListDownLimit = downLimitKbps,
-          qosListUpLimit = upLimitKbps,
-          qosListAccess = if (allowAccess) "true" else "false",
-          qosListDownSpeed = if (allowAccess) current.qosListDownSpeed else "0.00",
-          qosListUpSpeed = if (allowAccess) current.qosListUpSpeed else "0.00",
+    val cleanMac = mac.trim().lowercase()
+    val idx = devices.indexOfFirst { it.qosListMac.equals(cleanMac, ignoreCase = true) }
+    val existingHost = if (idx >= 0) devices[idx].qosListHostname else "Unknown"
+    if (!allowAccess && currentFilterMode != "pass") {
+      if (idx >= 0) devices.removeAt(idx)
+      macFilterItems.removeAll { !it.isWhitelist && it.normalizedMac == cleanMac }
+      macFilterItems.add(
+        MacFilterItemDto(
+          hostname = existingHost,
+          remark = remark,
+          mac = cleanMac,
+          filterMode = "deny",
         )
+      )
+    } else {
+      macFilterItems.removeAll { !it.isWhitelist && it.normalizedMac == cleanMac }
+      if (idx >= 0) {
+        val current = devices[idx]
+        devices[idx] =
+          current.copy(
+            qosListRemark = remark,
+            qosListDownLimit = downLimitKbps,
+            qosListUpLimit = upLimitKbps,
+            qosListAccess = if (allowAccess) "true" else "false",
+            qosListDownSpeed = if (allowAccess) current.qosListDownSpeed else "0.00",
+            qosListUpSpeed = if (allowAccess) current.qosListUpSpeed else "0.00",
+          )
+      }
     }
-    recordDemoLog("POST", "/goform/setQos", "qosListMac=$mac&qosListAccess=$allowAccess")
+    recordDemoLog("POST", "/goform/setQos", "qosListMac=$cleanMac&allow=$allowAccess")
   }
 
   fun updateWifiBasic(updated: WifiBasicCfgDto, updatedAdv: WifiAdvCfgDto) {
@@ -458,6 +474,18 @@ class DemoSnapshotProvider {
   fun updateStaticIpList(updated: List<StaticIpBindingDto>) {
     staticIpList = updated.toMutableList()
     recordDemoLog("POST", "/goform/setNAT", "module1=staticIPList&count=${updated.size}")
+  }
+
+  fun updateBlacklistFromNat(blacklistItems: List<MacFilterItemDto>) {
+    val keptPass = macFilterItems.filter { it.isWhitelist }
+    val normalizedDeny =
+      blacklistItems.map { item ->
+        item.copy(mac = item.mac.trim().lowercase(), filterMode = "deny")
+      }
+    macFilterItems = (keptPass + normalizedDeny).toMutableList()
+    val deniedMacs = normalizedDeny.map { it.normalizedMac }.toSet()
+    devices.removeAll { it.qosListMac.trim().lowercase() in deniedMacs }
+    recordDemoLog("POST", "/goform/setNAT", "module6=macFilter&filterMode=deny&count=${normalizedDeny.size}")
   }
 
   fun recordDemoLog(method: String, endpoint: String, params: String) {

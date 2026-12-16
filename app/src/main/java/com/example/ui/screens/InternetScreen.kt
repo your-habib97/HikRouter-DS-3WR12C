@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -570,7 +571,44 @@ fun InternetScreen(
       }
     }
 
-    // Firmware, Auto Maintenance & Time Info Card
+    // Auto Maintenance Card (separate interactive control outside Firmware & System Info)
+    item {
+      val autoMaintEnabled =
+        sysTools?.softWare?.autoMaintenanceEn.equals("true", ignoreCase = true)
+
+      Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(14.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(modifier = Modifier.weight(1f).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text("Auto Maintenance", style = MaterialTheme.typography.titleMedium)
+              Text(
+                text = "Auto-reboots once during 2:00–5:30 AM if traffic < 3 KB/s",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          Switch(
+            checked = autoMaintEnabled,
+            onCheckedChange = onToggleAutoMaintenance,
+            enabled = !uiState.isSaving,
+            modifier = Modifier.testTag("auto_maintenance_switch"),
+          )
+        }
+      }
+    }
+
+    // Firmware & System Info Card (read-only system details + update check)
     item {
       val sysTime = sysTools?.sysTime ?: status?.sysTime
       val sysInfo = sysTools?.systemInfo ?: status?.systemInfo
@@ -580,8 +618,6 @@ fun InternetScreen(
       val hasUpdate =
         sysTools?.hasNewSoftVersion?.hasNewSoftVersion.equals("true", ignoreCase = true) ||
           status?.hasNewSoftVersion?.hasNewSoftVersion.equals("true", ignoreCase = true)
-      val autoMaintEnabled =
-        sysTools?.softWare?.autoMaintenanceEn.equals("true", ignoreCase = true)
       val timeSyncLabel =
         if (sysTime?.internetState.equals("true", ignoreCase = true)) {
           "Synced with internet"
@@ -628,27 +664,6 @@ fun InternetScreen(
             value = if (hasUpdate) "Update Available" else "Up to Date",
             valueColor = if (hasUpdate) AmberUpload else EmeraldOnline,
           )
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-              Text("Auto Maintenance", style = MaterialTheme.typography.bodyMedium)
-              Text(
-                text = "Auto-reboots once during 2:00–5:30 AM if traffic < 3 KB/s",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-            Switch(
-              checked = autoMaintEnabled,
-              onCheckedChange = onToggleAutoMaintenance,
-              enabled = !uiState.isSaving,
-              modifier = Modifier.testTag("auto_maintenance_switch"),
-            )
-          }
           HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
           TelemetryKeyValueRow("Router Clock", sysTime?.sysTimecurrentTime.orEmpty().ifBlank { "—" })
           HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))

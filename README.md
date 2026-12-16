@@ -21,8 +21,8 @@ Download the latest APK and browser extension directly from the **[Releases](../
   - Live WAN status, uptime, firmware version, and real-time download/upload speed chart.
   - One-tap **Router LED Control** (`ON` / `OFF`) and quick reboot.
 - **Connected Devices & QoS**
-  - Filter devices by `All`, `5 GHz`, `2.4 GHz`, `Wired`, or `Blocked`.
-  - Search connected clients, edit device nicknames, set download/upload speed caps, or block/unblock internet access safely without touching Wi-Fi MAC filter tables.
+  - Filter devices by `All`, `5 GHz`, `2.4 GHz`, `Wired`, or `Blocked` (showing both internet-blocked clients and router MAC Filter Blacklist status).
+  - Search connected clients, edit device nicknames, set download/upload speed caps in either **KB/s or MB/s** (automatically converted to KB/s for the router), or block/unblock internet access safely.
 - **Wi-Fi Settings**
   - Independent or unified **2.4 GHz & 5 GHz** configuration (SSID, password, scannable Wi-Fi QR code, plus collapsible **Advanced** settings for Hide SSID, security mode, dynamic channels, and bandwidth).
   - **Guest Wi-Fi** with unified/separate band support, validity (`4 hours`, `8 hours`, `Always`), and shared download speed limit (`Unlimited`, `2/4/8 Mbps`, or custom).
@@ -30,7 +30,7 @@ Download the latest APK and browser extension directly from the **[Releases](../
 - **Internet, Firmware & System Info**
   - Built-in speed test, WAN (PPPoE / DHCP / Static), and LAN / DHCP configuration.
   - **IP & MAC Binding** (`staticIPList`) to reserve fixed LAN IPs with one-tap connected device quick-fill.
-  - Firmware version & update check, interactive **Auto Maintenance** toggle, Router Clock & Time Zone, admin password change, and polling interval settings.
+  - Dedicated **Auto Maintenance** control card, read-only Firmware version & update check, Router Clock & Time Zone, admin password change, and polling interval settings.
 - **Mises / Chromium Auto-Login Extension**
   - Locally stores your router password, automatically signs in at `http://192.168.0.1/`, handles slow loads or multi-tab errors gracefully without wiping saved settings, and includes a manual **Login / Retry** popup button.
 
