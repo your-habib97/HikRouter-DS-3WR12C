@@ -228,6 +228,8 @@ fun HikRouterApp(viewModel: RouterViewModel) {
                       onStopSpeedTest = viewModel::stopSpeedTest,
                       onSaveWan = viewModel::saveWanSettings,
                       onSaveLan = viewModel::saveLanSettings,
+                      onAddStaticBinding = viewModel::addStaticIpBinding,
+                      onRemoveStaticBinding = viewModel::removeStaticIpBinding,
                       onCheckFirmware = viewModel::checkFirmwareAndSystem,
                       onToggleAutoMaintenance = viewModel::toggleAutoMaintenance,
                       onPollingIntervalChange = viewModel::updatePollingInterval,

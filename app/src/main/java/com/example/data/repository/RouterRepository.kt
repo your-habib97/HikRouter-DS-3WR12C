@@ -2,10 +2,12 @@ package com.example.data.repository
 
 import com.example.data.model.ApiLogEntry
 import com.example.data.model.LanCfgDto
+import com.example.data.model.NatResponse
 import com.example.data.model.OnlineDeviceDto
 import com.example.data.model.PowerSaveResponse
 import com.example.data.model.QosResponse
 import com.example.data.model.RouterActionResponse
+import com.example.data.model.StaticIpBindingDto
 import com.example.data.model.StatusResponse
 import com.example.data.model.SysToolsResponse
 import com.example.data.model.WanAdvCfgDto
@@ -80,6 +82,10 @@ class RouterRepository(private val apiClient: RouterApiClient) {
 
   suspend fun fetchPowerSave(): PowerSaveResponse {
     return if (_isDemoMode.value) demoProvider.getPowerSave() else apiClient.getPowerSave()
+  }
+
+  suspend fun fetchNat(): NatResponse {
+    return if (_isDemoMode.value) demoProvider.getNat() else apiClient.getNat()
   }
 
   suspend fun updateDeviceQos(
@@ -282,6 +288,18 @@ class RouterRepository(private val apiClient: RouterApiClient) {
         autoMaintenanceEn = autoMaintenanceEn,
       )
     return apiClient.postForm("/goform/setSysTools", params)
+  }
+
+  suspend fun saveStaticIpBindings(
+    currentNat: NatResponse?,
+    bindings: List<StaticIpBindingDto>,
+  ): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.updateStaticIpList(bindings)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params = NatPayloadCodec.buildSetNatFormParams(currentNat, bindings)
+    return apiClient.postForm("/goform/setNAT", params)
   }
 
   suspend fun rebootRouter(): RouterActionResponse {

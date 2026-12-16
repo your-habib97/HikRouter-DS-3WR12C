@@ -8,9 +8,13 @@
   const pwdEl = document.getElementById("routerPassword");
   const toggleVisBtn = document.getElementById("toggleVisibility");
   const saveBtn = document.getElementById("saveBtn");
+  const retryBtn = document.getElementById("retryBtn");
   const openBtn = document.getElementById("openRouterBtn");
   const clearBtn = document.getElementById("clearBtn");
   const statusEl = document.getElementById("statusMsg");
+
+  let clearConfirmPending = false;
+  let clearResetTimer = null;
 
   function setStatus(text, isError) {
     statusEl.textContent = text;
@@ -29,7 +33,7 @@
 
   toggleEl.addEventListener("change", async () => {
     await chrome.storage.local.set({ [STORAGE_KEY_ENABLED]: toggleEl.checked });
-    setStatus(toggleEl.checked ? "Auto-login enabled" : "Auto-login paused", false);
+    setStatus(toggleEl.checked ? "Auto-login enabled" : "Auto-login paused by you", false);
   });
 
   toggleVisBtn.addEventListener("click", () => {
@@ -48,7 +52,33 @@
       [STORAGE_KEY_PWD]: pwd,
       [STORAGE_KEY_ENABLED]: toggleEl.checked,
     });
-    setStatus("Saved! Visit 192.168.0.1 to auto-login.", false);
+    setStatus("Saved! Auto-login stays active until you turn it off.", false);
+  });
+
+  retryBtn.addEventListener("click", async () => {
+    const pwd = pwdEl.value;
+    if (pwd) {
+      await chrome.storage.local.set({ [STORAGE_KEY_PWD]: pwd });
+    }
+    try {
+      const tabs = await chrome.tabs.query({
+        url: ["http://192.168.0.1/*", "https://192.168.0.1/*"],
+      });
+      const activeRouterTab = tabs.find((t) => t.active) || tabs[0];
+      if (activeRouterTab && typeof activeRouterTab.id === "number") {
+        chrome.tabs.sendMessage(activeRouterTab.id, { type: "HIK_FORCE_LOGIN" }, (resp) => {
+          if (chrome.runtime.lastError || !resp?.ok) {
+            chrome.tabs.reload(activeRouterTab.id);
+          }
+        });
+        setStatus("Triggering login on 192.168.0.1 tab...", false);
+      } else {
+        chrome.tabs.create({ url: "http://192.168.0.1/" });
+        setStatus("Opening 192.168.0.1 & logging in...", false);
+      }
+    } catch (_) {
+      chrome.tabs.create({ url: "http://192.168.0.1/" });
+    }
   });
 
   openBtn.addEventListener("click", () => {
@@ -56,6 +86,18 @@
   });
 
   clearBtn.addEventListener("click", async () => {
+    if (!clearConfirmPending) {
+      clearConfirmPending = true;
+      clearBtn.textContent = "Tap again to confirm clear";
+      clearResetTimer = setTimeout(() => {
+        clearConfirmPending = false;
+        clearBtn.textContent = "Clear Saved Password";
+      }, 4000);
+      return;
+    }
+    if (clearResetTimer) clearTimeout(clearResetTimer);
+    clearConfirmPending = false;
+    clearBtn.textContent = "Clear Saved Password";
     await chrome.storage.local.remove(STORAGE_KEY_PWD);
     pwdEl.value = "";
     setStatus("Saved password cleared.", false);

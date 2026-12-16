@@ -3,9 +3,13 @@ package com.example
 import com.example.data.crypto.RouterAuthCrypto
 import com.example.data.model.LanCfgDto
 import com.example.data.model.LedControlDto
+import com.example.data.model.MacFilterDto
+import com.example.data.model.MacFilterItemDto
+import com.example.data.model.NatResponse
 import com.example.data.model.OnlineDeviceDto
 import com.example.data.model.PowerSaveDto
 import com.example.data.model.PowerSaveResponse
+import com.example.data.model.StaticIpBindingDto
 import com.example.data.model.WanAdvCfgDto
 import com.example.data.model.WifiAdvCfgDto
 import com.example.data.model.WifiBasicCfgDto
@@ -13,6 +17,7 @@ import com.example.data.model.WifiBeamformingDto
 import com.example.data.model.WifiGuestDto
 import com.example.data.model.WifiPowerDto
 import com.example.data.model.WifiWpsDto
+import com.example.data.repository.NatPayloadCodec
 import com.example.data.repository.OnlineQosPayloadCodec
 import com.example.data.repository.SysToolsPayloadCodec
 import com.example.data.repository.WifiPayloadCodec
@@ -60,6 +65,9 @@ class RouterAuthCryptoTest {
     assertEquals("Hikvision", RouterFormatters.cleanRouterTitle(""))
     assertTrue(RouterFormatters.isValidMacAddress("30:6d:f9:b1:60:a7"))
     assertFalse(RouterFormatters.isValidMacAddress("30:6d:f9:b1"))
+    assertTrue(RouterFormatters.isValidIpv4("192.168.0.195"))
+    assertFalse(RouterFormatters.isValidIpv4("192.168.0.256"))
+    assertFalse(RouterFormatters.isValidIpv4("192.168.0"))
     assertEquals("(GMT+06:00) Astana, Dhaka", RouterFormatters.formatTimeZone("51"))
     assertEquals("Zone 99", RouterFormatters.formatTimeZone("99"))
   }
@@ -203,5 +211,64 @@ class RouterAuthCryptoTest {
     assertEquals("false", params["remoteWebEn"])
     assertEquals("51", params["sysTimeZone"])
     assertEquals("false", params["autoMaintenanceEn"])
+  }
+
+  @Test
+  fun natPayloadCodecMatchesExactRouterModules() {
+    val currentNat =
+      NatResponse(
+        macFilter =
+          MacFilterDto(
+            curFilterMode = "deny",
+            macFilterList =
+              listOf(
+                MacFilterItemDto(
+                  hostname = "realme-C25s",
+                  remark = "Ma",
+                  mac = "e4:b5:03:09:0a:d3",
+                  filterMode = "pass",
+                )
+              ),
+          )
+      )
+
+    val populated =
+      NatPayloadCodec.buildSetNatFormParams(
+        currentNat = currentNat,
+        updatedStaticList =
+          listOf(
+            StaticIpBindingDto(
+              staticIP = "192.168.0.195",
+              staticMac = "e4:b5:03:09:0a:d3",
+              staticRemark = "Ma",
+            )
+          ),
+      )
+
+    assertEquals(
+      listOf(
+        "module6", "filterMode", "macFilterList",
+        "module8", "pingEn",
+        "module1", "staticList",
+        "module2", "portList",
+        "module3", "dmzEn",
+        "module4", "ddnsEn",
+        "module5", "upnpEn",
+        "module7", "IPTVEn", "VLANArea", "VLANID", "VLANSelect",
+      ),
+      populated.keys.toList(),
+    )
+    assertEquals("deny", populated["filterMode"])
+    assertEquals("", populated["macFilterList"])
+    assertEquals("192.168.0.195\tE4:B5:03:09:0A:D3\tMa\n", populated["staticList"])
+    assertEquals("true", populated["upnpEn"])
+    assertEquals("true", populated["pingEn"])
+
+    val cleared =
+      NatPayloadCodec.buildSetNatFormParams(
+        currentNat = currentNat,
+        updatedStaticList = emptyList(),
+      )
+    assertEquals("", cleared["staticList"])
   }
 }

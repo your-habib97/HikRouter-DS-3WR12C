@@ -1,4 +1,4 @@
-# HikRouter (`v16`)
+# HikRouter (`v17`)
 
 Native Android (Kotlin + Jetpack Compose + Material 3) router management app for the **Hikvision DS-3WR12C** (`192.168.0.1`), built to give full mobile control without needing Desktop Mode in a browser.
 
@@ -10,8 +10,8 @@ Includes a companion **Manifest V3 Auto-Login Browser Extension** (`browser-exte
 
 Download the latest APK and browser extension directly from the **[Releases](../../releases)** page:
 
-- **Android App:** `HikRouter-v16-debug.apk`
-- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v16.zip`
+- **Android App:** `HikRouter-v17-debug.apk`
+- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v17.zip`
 
 ---
 
@@ -29,17 +29,18 @@ Download the latest APK and browser extension directly from the **[Releases](../
   - **Signal Strength** (`High`/`Medium`/`Low` on 2.4 GHz, `High`/`Low` on 5 GHz), **Beamforming**, and **WPS** (`PIN` & `Start PBC`).
 - **Internet, Firmware & System Info**
   - Built-in speed test, WAN (PPPoE / DHCP / Static), and LAN / DHCP configuration.
+  - **IP & MAC Binding** (`staticIPList`) to reserve fixed LAN IPs with one-tap connected device quick-fill.
   - Firmware version & update check, interactive **Auto Maintenance** toggle, Router Clock & Time Zone, admin password change, and polling interval settings.
 - **Mises / Chromium Auto-Login Extension**
-  - Locally stores your router password and automatically signs in at `http://192.168.0.1/`.
+  - Locally stores your router password, automatically signs in at `http://192.168.0.1/`, handles slow loads or multi-tab errors gracefully without wiping saved settings, and includes a manual **Login / Retry** popup button.
 
 ---
 
 ## Browser Extension Installation (Mises Browser)
 
-1. Download `hikrouter-auto-login-v16.zip` from **[Releases](../../releases)**.
+1. Download `hikrouter-auto-login-v17.zip` from **[Releases](../../releases)**.
 2. Open **Mises Browser** -> **Menu** -> **Extensions**.
-3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v16.zip`.
+3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v17.zip`.
 4. Open **HikRouter Auto Login** from Extensions, enter your router admin password once, and tap **Save Password**.
 
 ---

@@ -401,6 +401,55 @@ data class PowerSaveResponse(
     }
 }
 
+@JsonClass(generateAdapter = true)
+data class StaticIpBindingDto(
+  val staticIP: String = "",
+  val staticMac: String = "",
+  val staticRemark: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class IptvDto(
+  val IPTVEn: String = "false",
+)
+
+@JsonClass(generateAdapter = true)
+data class DdnsDto(
+  val ddnsEn: String = "false",
+  val ddnsServiceName: String = "oray.com",
+  val ddnsUser: String = "",
+  val ddnsPwd: String = "",
+  val ddnsServer: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class DmzDto(
+  val dmzEn: String = "false",
+  val dmzHostIP: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class UpnpDto(
+  val upnpEn: String = "true",
+)
+
+@JsonClass(generateAdapter = true)
+data class PingDto(
+  val pingEn: String = "true",
+)
+
+@JsonClass(generateAdapter = true)
+data class NatResponse(
+  val staticIPList: List<StaticIpBindingDto> = emptyList(),
+  val IPTV: IptvDto? = null,
+  val ddns: DdnsDto? = null,
+  val dmz: DmzDto? = null,
+  val upnp: UpnpDto? = null,
+  val macFilter: MacFilterDto? = null,
+  val ping: PingDto? = null,
+  val errCode: Int? = null,
+)
+
 data class SpeedSample(
   val timestampMs: Long,
   val downKbps: Float,

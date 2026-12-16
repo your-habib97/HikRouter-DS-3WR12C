@@ -144,8 +144,14 @@ input:focus {
   color: #ffffff;
 }
 
-.btn.secondary {
+.btn.accent {
   flex: 1;
+  background: #059669;
+  color: #ffffff;
+}
+
+.btn.secondary {
+  width: 100%;
   background: #1e293b;
   color: #e2e8f0;
   border: 1px solid #334155;

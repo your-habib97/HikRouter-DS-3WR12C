@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.hikrouter.ds3wr"
     minSdk = 24
     targetSdk = 36
-    versionCode = 16
-    versionName = "v16"
+    versionCode = 17
+    versionName = "v17"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

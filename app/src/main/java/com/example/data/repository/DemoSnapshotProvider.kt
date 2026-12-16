@@ -1,22 +1,29 @@
 package com.example.data.repository
 
 import com.example.data.model.ApiLogEntry
+import com.example.data.model.DdnsDto
 import com.example.data.model.DeviceStatisticsDto
+import com.example.data.model.DmzDto
 import com.example.data.model.HasNewSoftVersionDto
 import com.example.data.model.InternetStatusDto
+import com.example.data.model.IptvDto
 import com.example.data.model.LanCfgDto
 import com.example.data.model.MacFilterDto
 import com.example.data.model.MacFilterItemDto
+import com.example.data.model.NatResponse
 import com.example.data.model.OnlineDeviceDto
+import com.example.data.model.PingDto
 import com.example.data.model.PowerSaveDto
 import com.example.data.model.PowerSaveResponse
 import com.example.data.model.ProductInfoDto
 import com.example.data.model.QosResponse
 import com.example.data.model.SoftWareDto
+import com.example.data.model.StaticIpBindingDto
 import com.example.data.model.StatusResponse
 import com.example.data.model.SysTimeDto
 import com.example.data.model.SysToolsResponse
 import com.example.data.model.SystemInfoDto
+import com.example.data.model.UpnpDto
 import com.example.data.model.WanAdvCfgDto
 import com.example.data.model.WanBasicCfgDto
 import com.example.data.model.WanResponse
@@ -158,6 +165,14 @@ class DemoSnapshotProvider {
   private var softWare = SoftWareDto(softVersion = "V1.0.8 build250830", autoMaintenanceEn = "true")
   private var productInfo = ProductInfoDto(hasIpv6Module = "true", is_1000M = "false")
   private var ledEnabled: Boolean = true
+  private var staticIpList =
+    mutableListOf(
+      StaticIpBindingDto(
+        staticIP = "192.168.0.101",
+        staticMac = "96:94:db:17:58:61",
+        staticRemark = "Admin Phone",
+      )
+    )
 
   private var devices =
     mutableListOf(
@@ -427,6 +442,22 @@ class DemoSnapshotProvider {
   fun updateAutoMaintenance(enabled: Boolean) {
     softWare = softWare.copy(autoMaintenanceEn = enabled.toString())
     recordDemoLog("POST", "/goform/setSysTools", "module6=softWare&autoMaintenanceEn=$enabled")
+  }
+
+  fun getNat(): NatResponse =
+    NatResponse(
+      staticIPList = staticIpList.toList(),
+      IPTV = IptvDto(IPTVEn = "false"),
+      ddns = DdnsDto(ddnsEn = "false"),
+      dmz = DmzDto(dmzEn = "false"),
+      upnp = UpnpDto(upnpEn = "true"),
+      macFilter = MacFilterDto(curFilterMode = currentFilterMode, macFilterList = macFilterItems.toList()),
+      ping = PingDto(pingEn = "true"),
+    )
+
+  fun updateStaticIpList(updated: List<StaticIpBindingDto>) {
+    staticIpList = updated.toMutableList()
+    recordDemoLog("POST", "/goform/setNAT", "module1=staticIPList&count=${updated.size}")
   }
 
   fun recordDemoLog(method: String, endpoint: String, params: String) {

@@ -13,13 +13,13 @@
         <h1>HikRouter Auto Login</h1>
         <p class="subtitle">192.168.0.1 • Hikvision DS-3WR12C</p>
       </div>
-      <span class="badge">v16</span>
+      <span class="badge">v17</span>
     </div>
 
     <div class="row toggle-row">
       <div>
         <div class="label">Auto-Login Enabled</div>
-        <div class="hint">Automatically sign in when opening 192.168.0.1</div>
+        <div class="hint">Keep retrying until you turn this switch off</div>
       </div>
       <label class="switch">
         <input type="checkbox" id="autoLoginToggle" checked />
@@ -44,9 +44,10 @@
 
     <div class="actions">
       <button type="button" id="saveBtn" class="btn primary">Save Password</button>
-      <button type="button" id="openRouterBtn" class="btn secondary">Open 192.168.0.1</button>
+      <button type="button" id="retryBtn" class="btn accent">Login / Retry</button>
     </div>
 
+    <button type="button" id="openRouterBtn" class="btn secondary">Open 192.168.0.1</button>
     <button type="button" id="clearBtn" class="btn danger-text">Clear Saved Password</button>
 
     <div id="statusMsg" class="status" role="status"></div>

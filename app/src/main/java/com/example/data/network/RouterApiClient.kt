@@ -2,6 +2,7 @@ package com.example.data.network
 
 import com.example.data.crypto.RouterAuthCrypto
 import com.example.data.model.ApiLogEntry
+import com.example.data.model.NatResponse
 import com.example.data.model.PowerSaveResponse
 import com.example.data.model.QosResponse
 import com.example.data.model.RouterActionResponse
@@ -206,6 +207,12 @@ class RouterApiClient {
     getJson(
       endpoint = "/goform/getPowerSave",
       query = "modules=LEDControl,wifiTime,wifiBasicCfg",
+    )
+
+  suspend fun getNat(): NatResponse =
+    getJson(
+      endpoint = "/goform/getNAT",
+      query = "modules=staticIPList,IPTV,portList,ddns,dmz,upnp,lanCfg,macFilter,localhost,wifiRelay,onlineList,ping",
     )
 
   suspend fun postForm(endpoint: String, params: Map<String, String>): RouterActionResponse =

@@ -7,9 +7,11 @@ import com.example.data.model.ApiLogEntry
 import com.example.data.model.LanCfgDto
 import com.example.data.model.MacFilterDto
 import com.example.data.model.MacFilterItemDto
+import com.example.data.model.NatResponse
 import com.example.data.model.OnlineDeviceDto
 import com.example.data.model.SeenDeviceRecord
 import com.example.data.model.SpeedSample
+import com.example.data.model.StaticIpBindingDto
 import com.example.data.model.StatusResponse
 import com.example.data.model.SysToolsResponse
 import com.example.data.model.WanAdvCfgDto
@@ -76,6 +78,7 @@ data class RouterUiState(
   val wifi: WifiResponse? = null,
   val wan: WanResponse? = null,
   val sysTools: SysToolsResponse? = null,
+  val nat: NatResponse? = null,
   val isLedEnabled: Boolean = true,
   val isLedToggling: Boolean = false,
   val isCheckingFirmware: Boolean = false,
@@ -340,6 +343,14 @@ class RouterViewModel(
           } catch (_: Exception) {
             null
           }
+        val nat =
+          try {
+            repository.fetchNat()
+          } catch (e: SessionExpiredException) {
+            throw e
+          } catch (_: Exception) {
+            null
+          }
         if (powerSave?.wifiTime?.wifiTimeEn?.isNotBlank() == true) {
           currentWifiTimeEn = powerSave.wifiTime.wifiTimeEn
         }
@@ -353,6 +364,7 @@ class RouterViewModel(
             wifi = wifi,
             wan = wan,
             sysTools = tools,
+            nat = nat ?: it.nat,
             isLedEnabled = powerSave?.isLedOn ?: it.isLedEnabled,
             apiLogs = repository.currentLogs(),
           )
@@ -660,6 +672,80 @@ class RouterViewModel(
       } catch (e: Exception) {
         _uiState.update { it.copy(isSaving = false) }
         _snackbarEvents.tryEmit("Failed to update Auto Maintenance: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun addStaticIpBinding(ip: String, mac: String, remark: String) {
+    if (_uiState.value.isSaving) return
+    val cleanIp = ip.trim()
+    val cleanMac = mac.trim().lowercase()
+    val cleanRemark = remark.trim()
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val currentNat = _uiState.value.nat ?: repository.fetchNat()
+        val updatedList =
+          currentNat.staticIPList
+            .filterNot {
+              it.staticMac.equals(cleanMac, ignoreCase = true) || it.staticIP == cleanIp
+            } +
+            StaticIpBindingDto(
+              staticIP = cleanIp,
+              staticMac = cleanMac,
+              staticRemark = cleanRemark,
+            )
+        val res = repository.saveStaticIpBindings(currentNat, updatedList)
+        val latestNat = runCatching { repository.fetchNat() }.getOrNull() ?: currentNat
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            nat = latestNat,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Bound $cleanIp to ${cleanMac.uppercase()}"
+          else "Router returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Failed to save IP-MAC binding: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun removeStaticIpBinding(binding: StaticIpBindingDto) {
+    if (_uiState.value.isSaving) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val currentNat = _uiState.value.nat ?: repository.fetchNat()
+        val updatedList =
+          currentNat.staticIPList.filterNot {
+            it.staticMac.equals(binding.staticMac, ignoreCase = true) &&
+              it.staticIP == binding.staticIP
+          }
+        val res = repository.saveStaticIpBindings(currentNat, updatedList)
+        val latestNat = runCatching { repository.fetchNat() }.getOrNull() ?: currentNat
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            nat = latestNat,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Removed binding for ${binding.staticIP}"
+          else "Router returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Failed to remove binding: ${e.localizedMessage ?: "Error"}")
       }
     }
   }

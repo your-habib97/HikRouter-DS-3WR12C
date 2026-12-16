@@ -132,6 +132,16 @@ object RouterFormatters {
     return Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$").matches(mac.trim())
   }
 
+  fun isValidIpv4(ip: String): Boolean {
+    val parts = ip.trim().split('.')
+    if (parts.size != 4) return false
+    return parts.all { part ->
+      if (part.isEmpty() || part.length > 3 || !part.all { it.isDigit() }) return@all false
+      val num = part.toIntOrNull() ?: return@all false
+      num in 0..255
+    }
+  }
+
   fun formatTimeZone(code: String): String {
     return when (code.trim()) {
       "51" -> "(GMT+06:00) Astana, Dhaka"
