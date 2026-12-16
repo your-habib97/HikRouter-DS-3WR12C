@@ -21,10 +21,34 @@ import kotlinx.coroutines.flow.map
 
 private val Context.routerDataStore: DataStore<Preferences> by preferencesDataStore(name = "hikrouter_prefs")
 
+enum class ThroughputAnimationStyle(
+  val storageKey: String,
+  val shortLabel: String,
+  val displayName: String,
+) {
+  BEZIER_WAVE("bezier_wave", "Wave", "Bezier Wave"),
+  EQUALIZER_BARS("equalizer_bars", "Bars", "Equalizer Bars"),
+  DUAL_GAUGES("dual_gauges", "Gauges", "Dual Speed Gauges"),
+  RADAR_PULSE("radar_pulse", "Radar", "Radar Pulse"),
+  DATA_FLOW("data_flow", "Flow", "Data Flow Stream");
+
+  fun next(): ThroughputAnimationStyle {
+    val items = entries
+    return items[(ordinal + 1) % items.size]
+  }
+
+  companion object {
+    fun fromKey(raw: String?): ThroughputAnimationStyle {
+      return entries.firstOrNull { it.storageKey == raw } ?: BEZIER_WAVE
+    }
+  }
+}
+
 data class RouterUserPrefs(
   val gatewayUrl: String = "http://192.168.0.1",
   val darkTheme: Boolean = true,
   val pollingIntervalSec: Int = 3,
+  val throughputAnimation: ThroughputAnimationStyle = ThroughputAnimationStyle.BEZIER_WAVE,
   val hasSavedPassword: Boolean = false,
   val isLoaded: Boolean = false,
 )
@@ -39,6 +63,7 @@ class RouterPreferences(private val context: Context) {
     val GATEWAY_URL = stringPreferencesKey("gateway_url")
     val DARK_THEME = booleanPreferencesKey("dark_theme")
     val POLLING_INTERVAL_SEC = intPreferencesKey("polling_interval_sec")
+    val THROUGHPUT_ANIMATION = stringPreferencesKey("throughput_animation")
     val ENCRYPTED_PASSWORD = stringPreferencesKey("encrypted_password")
     val SEEN_DEVICES_JSON = stringPreferencesKey("seen_devices_json")
   }
@@ -50,6 +75,7 @@ class RouterPreferences(private val context: Context) {
         gatewayUrl = prefs[Keys.GATEWAY_URL] ?: "http://192.168.0.1",
         darkTheme = prefs[Keys.DARK_THEME] ?: true,
         pollingIntervalSec = (prefs[Keys.POLLING_INTERVAL_SEC] ?: 3).coerceIn(2, 15),
+        throughputAnimation = ThroughputAnimationStyle.fromKey(prefs[Keys.THROUGHPUT_ANIMATION]),
         hasSavedPassword = encPwd.isNotBlank(),
         isLoaded = true,
       )
@@ -155,6 +181,10 @@ class RouterPreferences(private val context: Context) {
 
   suspend fun setPollingIntervalSec(seconds: Int) {
     context.routerDataStore.edit { it[Keys.POLLING_INTERVAL_SEC] = seconds.coerceIn(2, 15) }
+  }
+
+  suspend fun setThroughputAnimation(style: ThroughputAnimationStyle) {
+    context.routerDataStore.edit { it[Keys.THROUGHPUT_ANIMATION] = style.storageKey }
   }
 
   private fun parseSeenDevices(rawJson: String): List<SeenDeviceRecord> {

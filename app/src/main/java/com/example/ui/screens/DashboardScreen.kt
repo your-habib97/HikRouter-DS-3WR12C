@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.LightMode
@@ -33,6 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,12 +46,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.prefs.ThroughputAnimationStyle
 import com.example.ui.RouterUiState
-import com.example.ui.components.LiveThroughputChart
+import com.example.ui.components.LiveThroughputVisualizer
 import com.example.ui.components.QuickActionsCard
 import com.example.ui.components.RebootConfirmDialog
 import com.example.ui.components.StatusPillBadge
@@ -67,6 +75,7 @@ fun DashboardScreen(
   onNavigateSpeedTest: () -> Unit,
   onToggleLedStatus: () -> Unit,
   onRebootRouter: () -> Unit,
+  onCycleThroughputAnimation: () -> Unit,
 ) {
   val status = uiState.status
   val stats = status?.statistics
@@ -74,6 +83,22 @@ fun DashboardScreen(
   val wanAdv = status?.wanAdvCfg
   val wifiBasic = status?.wifiBasicCfg
   val inet = status?.internetStatus
+  val activeAnimStyle = uiState.userPrefs.throughputAnimation
+
+  val targetDownKbps = stats?.statusDownSpeed?.toFloatOrNull() ?: 0f
+  val targetUpKbps = stats?.statusUpSpeed?.toFloatOrNull() ?: 0f
+  val animatedDownKbps by
+    animateFloatAsState(
+      targetValue = targetDownKbps,
+      animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+      label = "rollingDownKbps",
+    )
+  val animatedUpKbps by
+    animateFloatAsState(
+      targetValue = targetUpKbps,
+      animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+      label = "rollingUpKbps",
+    )
 
   val isOnline =
     RouterFormatters.isWanOnline(
@@ -171,7 +196,7 @@ fun DashboardScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
               Icon(
                 imageVector = Icons.Filled.Speed,
                 contentDescription = null,
@@ -179,29 +204,71 @@ fun DashboardScreen(
                 modifier = Modifier.size(17.dp),
               )
               Spacer(Modifier.width(6.dp))
-              Text("Live Throughput", style = MaterialTheme.typography.titleMedium)
-            }
-            FilledTonalButton(
-              onClick = onNavigateSpeedTest,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-              modifier = Modifier.height(32.dp).testTag("dashboard_speed_test_shortcut"),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.NetworkCheck,
-                contentDescription = "Open speed test",
-                modifier = Modifier.size(14.dp),
-              )
-              Spacer(Modifier.width(4.dp))
               Text(
-                text = "Speed Test",
-                style = MaterialTheme.typography.labelMedium,
+                text = "Live Throughput",
+                style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
-                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
               )
+            }
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier =
+                  Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onCycleThroughputAnimation)
+                    .testTag("dashboard_animation_cycle_button"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = "Switch animation style",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp),
+                  )
+                  Spacer(Modifier.width(4.dp))
+                  Text(
+                    text = "${activeAnimStyle.shortLabel} ${activeAnimStyle.ordinal + 1}/${ThroughputAnimationStyle.entries.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                  )
+                }
+              }
+
+              FilledTonalButton(
+                onClick = onNavigateSpeedTest,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("dashboard_speed_test_shortcut"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.NetworkCheck,
+                  contentDescription = "Open speed test",
+                  modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                  text = "Test",
+                  style = MaterialTheme.typography.labelMedium,
+                  maxLines = 1,
+                  softWrap = false,
+                )
+              }
             }
           }
 
-          Spacer(Modifier.height(12.dp))
+          Spacer(Modifier.height(10.dp))
 
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -226,7 +293,7 @@ fun DashboardScreen(
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
-                  text = RouterFormatters.formatSpeedKbps(stats?.statusDownSpeed ?: "0"),
+                  text = RouterFormatters.formatSpeedKbps(animatedDownKbps.toDouble()),
                   style = MaterialTheme.typography.headlineSmall,
                   color = MaterialTheme.colorScheme.onSurface,
                   maxLines = 1,
@@ -261,7 +328,7 @@ fun DashboardScreen(
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
-                  text = RouterFormatters.formatSpeedKbps(stats?.statusUpSpeed ?: "0"),
+                  text = RouterFormatters.formatSpeedKbps(animatedUpKbps.toDouble()),
                   style = MaterialTheme.typography.headlineSmall,
                   color = MaterialTheme.colorScheme.onSurface,
                   maxLines = 1,
@@ -279,7 +346,14 @@ fun DashboardScreen(
           }
 
           Spacer(Modifier.height(12.dp))
-          LiveThroughputChart(samples = uiState.speedHistory)
+          LiveThroughputVisualizer(
+            style = activeAnimStyle,
+            samples = uiState.speedHistory,
+            animatedDownKbps = animatedDownKbps,
+            animatedUpKbps = animatedUpKbps,
+            peakDownKbps = uiState.peakDownKbps,
+            peakUpKbps = uiState.peakUpKbps,
+          )
         }
       }
     }

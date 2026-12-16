@@ -17,6 +17,7 @@ import com.example.data.model.WifiBeamformingDto
 import com.example.data.model.WifiGuestDto
 import com.example.data.model.WifiPowerDto
 import com.example.data.model.WifiWpsDto
+import com.example.data.prefs.ThroughputAnimationStyle
 import com.example.data.repository.NatPayloadCodec
 import com.example.data.repository.OnlineQosPayloadCodec
 import com.example.data.repository.SysToolsPayloadCodec
@@ -346,5 +347,18 @@ class RouterAuthCryptoTest {
       )
     assertEquals("", cleared["staticList"])
     assertEquals("", cleared["macFilterList"])
+  }
+
+  @Test
+  fun throughputAnimationStyleCyclesAllFiveAndFallsBackSafely() {
+    val all = ThroughputAnimationStyle.entries
+    assertEquals(5, all.size)
+    var current = ThroughputAnimationStyle.BEZIER_WAVE
+    repeat(5) {
+      current = current.next()
+    }
+    assertEquals(ThroughputAnimationStyle.BEZIER_WAVE, current)
+    assertEquals(ThroughputAnimationStyle.RADAR_PULSE, ThroughputAnimationStyle.fromKey("radar_pulse"))
+    assertEquals(ThroughputAnimationStyle.BEZIER_WAVE, ThroughputAnimationStyle.fromKey("unknown"))
   }
 }

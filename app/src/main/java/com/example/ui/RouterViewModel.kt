@@ -303,6 +303,11 @@ class RouterViewModel(
     }
   }
 
+  fun cycleThroughputAnimation() {
+    val next = _uiState.value.userPrefs.throughputAnimation.next()
+    viewModelScope.launch { preferences.setThroughputAnimation(next) }
+  }
+
   fun startSpeedTest() {
     if (_uiState.value.speedTest.isRunning) return
     speedTestJob?.cancel()

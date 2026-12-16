@@ -201,6 +201,7 @@ fun HikRouterApp(viewModel: RouterViewModel) {
                       onNavigateSpeedTest = { navigateToTab(RouterRoutes.INTERNET) },
                       onToggleLedStatus = viewModel::toggleLedStatusQuick,
                       onRebootRouter = viewModel::rebootRouter,
+                      onCycleThroughputAnimation = viewModel::cycleThroughputAnimation,
                     )
                   }
                   composable(RouterRoutes.DEVICES) {
