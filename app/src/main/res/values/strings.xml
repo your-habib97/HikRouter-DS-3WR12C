@@ -13,6 +13,13 @@
     <string name="nav_devices">Devices</string>
     <string name="nav_wifi">Wi-Fi</string>
     <string name="nav_internet">Internet</string>
+    <string name="nav_tools">Tools</string>
+    <string name="monitor_channel_name">Intruder Watch Status</string>
+    <string name="monitor_channel_desc">Ongoing status for local Wi-Fi and VPN router device monitoring</string>
+    <string name="alert_channel_name">New Wi-Fi Device Alerts</string>
+    <string name="alert_channel_desc">High-priority alerts when a previously unseen MAC address joins the router</string>
+    <string name="action_trust_device">Trust</string>
+    <string name="action_block_device">Block</string>
     <string name="error_unreachable">Cannot reach router. Ensure your phone is connected to the router Wi-Fi.</string>
     <string name="error_wrong_password">Incorrect admin password.</string>
     <string name="error_locked_out">Too many failed attempts. Router login temporarily locked.</string>

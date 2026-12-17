@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.crypto.SecureCredentialStore
+import com.example.data.model.IntruderAlertRecord
+import com.example.data.model.IntruderAlertStatus
 import com.example.data.model.MacFilterItemDto
 import com.example.data.model.OnlineDeviceDto
 import com.example.data.model.SeenDeviceRecord
@@ -49,6 +51,9 @@ data class RouterUserPrefs(
   val darkTheme: Boolean = true,
   val pollingIntervalSec: Int = 3,
   val throughputAnimation: ThroughputAnimationStyle = ThroughputAnimationStyle.BEZIER_WAVE,
+  val intruderMonitorEnabled: Boolean = false,
+  val intruderPollIntervalSec: Int = 45,
+  val intruderBaselineInitialized: Boolean = false,
   val hasSavedPassword: Boolean = false,
   val isLoaded: Boolean = false,
 )
@@ -58,14 +63,20 @@ class RouterPreferences(private val context: Context) {
   private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
   private val seenListType = Types.newParameterizedType(List::class.java, SeenDeviceRecord::class.java)
   private val seenListAdapter = moshi.adapter<List<SeenDeviceRecord>>(seenListType)
+  private val alertListType = Types.newParameterizedType(List::class.java, IntruderAlertRecord::class.java)
+  private val alertListAdapter = moshi.adapter<List<IntruderAlertRecord>>(alertListType)
 
   private object Keys {
     val GATEWAY_URL = stringPreferencesKey("gateway_url")
     val DARK_THEME = booleanPreferencesKey("dark_theme")
     val POLLING_INTERVAL_SEC = intPreferencesKey("polling_interval_sec")
     val THROUGHPUT_ANIMATION = stringPreferencesKey("throughput_animation")
+    val INTRUDER_MONITOR_ENABLED = booleanPreferencesKey("intruder_monitor_enabled")
+    val INTRUDER_POLL_INTERVAL_SEC = intPreferencesKey("intruder_poll_interval_sec")
+    val INTRUDER_BASELINE_INITIALIZED = booleanPreferencesKey("intruder_baseline_initialized")
     val ENCRYPTED_PASSWORD = stringPreferencesKey("encrypted_password")
     val SEEN_DEVICES_JSON = stringPreferencesKey("seen_devices_json")
+    val INTRUDER_ALERTS_JSON = stringPreferencesKey("intruder_alerts_json")
   }
 
   val prefsFlow: Flow<RouterUserPrefs> =
@@ -76,6 +87,9 @@ class RouterPreferences(private val context: Context) {
         darkTheme = prefs[Keys.DARK_THEME] ?: true,
         pollingIntervalSec = (prefs[Keys.POLLING_INTERVAL_SEC] ?: 3).coerceIn(2, 15),
         throughputAnimation = ThroughputAnimationStyle.fromKey(prefs[Keys.THROUGHPUT_ANIMATION]),
+        intruderMonitorEnabled = prefs[Keys.INTRUDER_MONITOR_ENABLED] ?: false,
+        intruderPollIntervalSec = (prefs[Keys.INTRUDER_POLL_INTERVAL_SEC] ?: 45).coerceIn(30, 60),
+        intruderBaselineInitialized = prefs[Keys.INTRUDER_BASELINE_INITIALIZED] ?: false,
         hasSavedPassword = encPwd.isNotBlank(),
         isLoaded = true,
       )
@@ -85,6 +99,15 @@ class RouterPreferences(private val context: Context) {
     context.routerDataStore.data.map { prefs ->
       parseSeenDevices(prefs[Keys.SEEN_DEVICES_JSON].orEmpty())
     }
+
+  val intruderAlertsFlow: Flow<List<IntruderAlertRecord>> =
+    context.routerDataStore.data.map { prefs ->
+      parseIntruderAlerts(prefs[Keys.INTRUDER_ALERTS_JSON].orEmpty())
+    }
+
+  suspend fun getCurrentPrefs(): RouterUserPrefs = prefsFlow.first()
+
+  suspend fun getSeenDevicesSnapshot(): List<SeenDeviceRecord> = seenDevicesFlow.first()
 
   suspend fun getDecryptedPassword(): String? {
     val prefs = context.routerDataStore.data.first()
@@ -109,6 +132,8 @@ class RouterPreferences(private val context: Context) {
   suspend fun mergeSeenDevices(
     onlineList: List<OnlineDeviceDto>,
     filterList: List<MacFilterItemDto>,
+    markBaselineInitialized: Boolean = false,
+    alertedMacs: Set<String> = emptySet(),
   ) {
     val now = System.currentTimeMillis()
     context.routerDataStore.edit { prefs ->
@@ -124,6 +149,7 @@ class RouterPreferences(private val context: Context) {
         val norm = device.qosListMac.trim().lowercase()
         if (norm.isNotBlank()) {
           val prev = byMac[norm]
+          val alertedNow = if (norm in alertedMacs) now else (prev?.alertedAtMs ?: 0L)
           byMac[norm] =
             SeenDeviceRecord(
               mac = device.qosListMac.trim(),
@@ -134,6 +160,8 @@ class RouterPreferences(private val context: Context) {
               connectType = device.qosListConnectType.ifBlank { prev?.connectType ?: "wifi" },
               firstSeenMs = prev?.firstSeenMs?.takeIf { it > 0L } ?: now,
               lastSeenMs = now,
+              isTrusted = prev?.isTrusted ?: false,
+              alertedAtMs = alertedNow,
             )
         }
       }
@@ -152,13 +180,94 @@ class RouterPreferences(private val context: Context) {
               connectType = prev?.connectType ?: "wifi",
               firstSeenMs = prev?.firstSeenMs?.takeIf { it > 0L } ?: now,
               lastSeenMs = prev?.lastSeenMs?.takeIf { it > 0L } ?: now,
+              isTrusted = prev?.isTrusted ?: false,
+              alertedAtMs = prev?.alertedAtMs ?: 0L,
             )
         }
       }
 
       val sorted = byMac.values.sortedByDescending { it.lastSeenMs }.take(120)
       prefs[Keys.SEEN_DEVICES_JSON] = seenListAdapter.toJson(sorted)
+      if (markBaselineInitialized) {
+        prefs[Keys.INTRUDER_BASELINE_INITIALIZED] = true
+      }
     }
+  }
+
+  suspend fun markDeviceTrusted(mac: String, remark: String = "") {
+    val target = mac.trim().lowercase()
+    if (target.isBlank()) return
+    val now = System.currentTimeMillis()
+    context.routerDataStore.edit { prefs ->
+      val currentSeen = parseSeenDevices(prefs[Keys.SEEN_DEVICES_JSON].orEmpty()).toMutableList()
+      val idx = currentSeen.indexOfFirst { it.normalizedMac == target }
+      if (idx >= 0) {
+        val prev = currentSeen[idx]
+        currentSeen[idx] =
+          prev.copy(
+            remark = remark.ifBlank { prev.remark },
+            lastSeenMs = maxOf(prev.lastSeenMs, now),
+            isTrusted = true,
+          )
+      } else {
+        currentSeen.add(
+          0,
+          SeenDeviceRecord(
+            mac = mac.trim(),
+            remark = remark,
+            firstSeenMs = now,
+            lastSeenMs = now,
+            isTrusted = true,
+          ),
+        )
+      }
+      prefs[Keys.SEEN_DEVICES_JSON] = seenListAdapter.toJson(currentSeen.take(120))
+
+      val currentAlerts = parseIntruderAlerts(prefs[Keys.INTRUDER_ALERTS_JSON].orEmpty())
+      val updatedAlerts =
+        currentAlerts.map { alert ->
+          if (alert.normalizedMac == target) {
+            alert.copy(
+              remark = remark.ifBlank { alert.remark },
+              status = IntruderAlertStatus.TRUSTED,
+            )
+          } else {
+            alert
+          }
+        }
+      prefs[Keys.INTRUDER_ALERTS_JSON] = alertListAdapter.toJson(updatedAlerts)
+    }
+  }
+
+  suspend fun recordIntruderAlerts(newAlerts: List<IntruderAlertRecord>) {
+    if (newAlerts.isEmpty()) return
+    context.routerDataStore.edit { prefs ->
+      val existing = parseIntruderAlerts(prefs[Keys.INTRUDER_ALERTS_JSON].orEmpty())
+      val merged = LinkedHashMap<String, IntruderAlertRecord>()
+      newAlerts.forEach { merged[it.normalizedMac] = it }
+      existing.forEach { alert ->
+        merged.putIfAbsent(alert.normalizedMac, alert)
+      }
+      val sorted = merged.values.sortedByDescending { it.detectedAtMs }.take(40)
+      prefs[Keys.INTRUDER_ALERTS_JSON] = alertListAdapter.toJson(sorted)
+    }
+  }
+
+  suspend fun updateIntruderAlertStatus(mac: String, status: IntruderAlertStatus) {
+    val target = mac.trim().lowercase()
+    if (target.isBlank()) return
+    context.routerDataStore.edit { prefs ->
+      val existing = parseIntruderAlerts(prefs[Keys.INTRUDER_ALERTS_JSON].orEmpty())
+      val updated =
+        existing.map { alert ->
+          if (alert.normalizedMac == target) alert.copy(status = status) else alert
+        }
+      prefs[Keys.INTRUDER_ALERTS_JSON] = alertListAdapter.toJson(updated)
+    }
+  }
+
+  suspend fun clearIntruderAlerts() {
+    context.routerDataStore.edit { it.remove(Keys.INTRUDER_ALERTS_JSON) }
   }
 
   suspend fun removeSeenDevice(mac: String) {
@@ -187,9 +296,22 @@ class RouterPreferences(private val context: Context) {
     context.routerDataStore.edit { it[Keys.THROUGHPUT_ANIMATION] = style.storageKey }
   }
 
+  suspend fun setIntruderMonitorEnabled(enabled: Boolean) {
+    context.routerDataStore.edit { it[Keys.INTRUDER_MONITOR_ENABLED] = enabled }
+  }
+
+  suspend fun setIntruderPollIntervalSec(seconds: Int) {
+    context.routerDataStore.edit { it[Keys.INTRUDER_POLL_INTERVAL_SEC] = seconds.coerceIn(30, 60) }
+  }
+
   private fun parseSeenDevices(rawJson: String): List<SeenDeviceRecord> {
     if (rawJson.isBlank()) return emptyList()
     return runCatching { seenListAdapter.fromJson(rawJson).orEmpty() }.getOrDefault(emptyList())
+  }
+
+  private fun parseIntruderAlerts(rawJson: String): List<IntruderAlertRecord> {
+    if (rawJson.isBlank()) return emptyList()
+    return runCatching { alertListAdapter.fromJson(rawJson).orEmpty() }.getOrDefault(emptyList())
   }
 
   companion object {

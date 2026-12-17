@@ -361,4 +361,53 @@ class RouterAuthCryptoTest {
     assertEquals(ThroughputAnimationStyle.RADAR_PULSE, ThroughputAnimationStyle.fromKey("radar_pulse"))
     assertEquals(ThroughputAnimationStyle.BEZIER_WAVE, ThroughputAnimationStyle.fromKey("unknown"))
   }
+
+  @Test
+  fun intruderDetectorBaselineAndUnknownMacDetectionWork() {
+    val known =
+      listOf(
+        com.example.data.model.SeenDeviceRecord(
+          mac = "96:94:db:17:58:61",
+          hostname = "realme-10-Pro-5G",
+        )
+      )
+    val online =
+      listOf(
+        OnlineDeviceDto(qosListHostname = "realme-10-Pro-5G", qosListIP = "192.168.0.102", qosListMac = "96:94:DB:17:58:61", qosListAccess = "true"),
+        OnlineDeviceDto(qosListHostname = "Unknown-Phone", qosListIP = "192.168.0.155", qosListMac = "aa:bb:cc:dd:ee:01", qosListAccess = "true"),
+        OnlineDeviceDto(qosListHostname = "Duplicate-Phone", qosListIP = "192.168.0.155", qosListMac = "AA:BB:CC:DD:EE:01", qosListAccess = "true"),
+        OnlineDeviceDto(qosListHostname = "Blocked-Phone", qosListIP = "192.168.0.160", qosListMac = "11:22:33:44:55:66", qosListAccess = "false"),
+        OnlineDeviceDto(qosListHostname = "Filtered-Phone", qosListIP = "192.168.0.161", qosListMac = "77:88:99:aa:bb:cc", qosListAccess = "true"),
+      )
+    val filterList =
+      listOf(
+        MacFilterItemDto(mac = "77:88:99:AA:BB:CC", filterMode = "deny"),
+      )
+
+    // 1. First run before baseline initialized -> seeds baseline with zero alerts
+    val firstRun =
+      com.example.monitor.IntruderDetector.evaluateScan(
+        onlineList = online,
+        filterList = filterList,
+        knownDevices = known,
+        baselineInitialized = false,
+        nowMs = 1000L,
+      )
+    assertTrue(firstRun.shouldInitializeBaseline)
+    assertTrue(firstRun.newAlerts.isEmpty())
+
+    // 2. Subsequent scan -> alerts only once for unseen allowed online MAC
+    val nextRun =
+      com.example.monitor.IntruderDetector.evaluateScan(
+        onlineList = online,
+        filterList = filterList,
+        knownDevices = known,
+        baselineInitialized = true,
+        nowMs = 2000L,
+      )
+    assertFalse(nextRun.shouldInitializeBaseline)
+    assertEquals(1, nextRun.newAlerts.size)
+    assertEquals("AA:BB:CC:DD:EE:01", nextRun.newAlerts[0].mac)
+    assertEquals(com.example.data.model.IntruderAlertStatus.PENDING, nextRun.newAlerts[0].status)
+  }
 }

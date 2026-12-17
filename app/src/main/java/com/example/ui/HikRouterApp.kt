@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Language
@@ -54,6 +56,7 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DevicesScreen
 import com.example.ui.screens.InternetScreen
 import com.example.ui.screens.RouterConnectionGateScreen
+import com.example.ui.screens.ToolsScreen
 import com.example.ui.screens.WifiScreen
 import com.example.ui.theme.HikRouterTheme
 import com.example.ui.theme.PlusJakartaSansFontFamily
@@ -63,6 +66,7 @@ object RouterRoutes {
   const val DEVICES = "devices"
   const val WIFI = "wifi"
   const val INTERNET = "internet"
+  const val TOOLS = "tools"
 }
 
 private data class NavTab(
@@ -78,10 +82,15 @@ private val RouterTabs =
     NavTab(RouterRoutes.DEVICES, "Devices", Icons.Filled.Devices, Icons.Outlined.Devices),
     NavTab(RouterRoutes.WIFI, "Wi-Fi", Icons.Filled.Wifi, Icons.Outlined.Wifi),
     NavTab(RouterRoutes.INTERNET, "Internet", Icons.Filled.Language, Icons.Outlined.Language),
+    NavTab(RouterRoutes.TOOLS, "Tools", Icons.Filled.Build, Icons.Outlined.Build),
   )
 
 @Composable
-fun HikRouterApp(viewModel: RouterViewModel) {
+fun HikRouterApp(
+  viewModel: RouterViewModel,
+  pendingRoute: String? = null,
+  onConsumePendingRoute: () -> Unit = {},
+) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
 
@@ -109,6 +118,21 @@ fun HikRouterApp(viewModel: RouterViewModel) {
           popUpTo(navController.graph.findStartDestination().id) { saveState = true }
           launchSingleTop = true
           restoreState = true
+        }
+      }
+
+      LaunchedEffect(pendingRoute, uiState.isAuthenticated) {
+        if (uiState.isAuthenticated && !pendingRoute.isNullOrBlank()) {
+          val validRoute =
+            when (pendingRoute) {
+              RouterRoutes.DEVICES -> RouterRoutes.DEVICES
+              RouterRoutes.TOOLS -> RouterRoutes.TOOLS
+              RouterRoutes.WIFI -> RouterRoutes.WIFI
+              RouterRoutes.INTERNET -> RouterRoutes.INTERNET
+              else -> RouterRoutes.DASHBOARD
+            }
+          navigateToTab(validRoute)
+          onConsumePendingRoute()
         }
       }
 
@@ -213,6 +237,8 @@ fun HikRouterApp(viewModel: RouterViewModel) {
                       onSaveDeviceQos = viewModel::saveDeviceQos,
                       onAddBlacklistMac = viewModel::addBlacklistMac,
                       onUnblockBlacklisted = viewModel::unblockBlacklistedMac,
+                      onTrustAlert = viewModel::trustIntruderAlert,
+                      onBlockAlert = viewModel::blockIntruderAlert,
                     )
                   }
                   composable(RouterRoutes.WIFI) {
@@ -233,8 +259,19 @@ fun HikRouterApp(viewModel: RouterViewModel) {
                       onSaveLan = viewModel::saveLanSettings,
                       onAddStaticBinding = viewModel::addStaticIpBinding,
                       onRemoveStaticBinding = viewModel::removeStaticIpBinding,
-                      onCheckFirmware = viewModel::checkFirmwareAndSystem,
+                    )
+                  }
+                  composable(RouterRoutes.TOOLS) {
+                    ToolsScreen(
+                      uiState = uiState,
+                      onToggleIntruderMonitor = viewModel::setIntruderMonitorEnabled,
+                      onIntruderIntervalChange = viewModel::setIntruderPollInterval,
+                      onTrustIntruderAlert = viewModel::trustIntruderAlert,
+                      onBlockIntruderAlert = viewModel::blockIntruderAlert,
+                      onClearIntruderAlerts = viewModel::clearIntruderAlerts,
+                      onNotificationPermissionDenied = viewModel::onNotificationPermissionDenied,
                       onToggleAutoMaintenance = viewModel::toggleAutoMaintenance,
+                      onCheckFirmware = viewModel::checkFirmwareAndSystem,
                       onPollingIntervalChange = viewModel::updatePollingInterval,
                       onChangePassword = viewModel::changeAdminPassword,
                       onEditSavedCredentials = viewModel::openManualPasswordSetup,
