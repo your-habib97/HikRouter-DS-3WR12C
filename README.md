@@ -6,12 +6,33 @@ Includes a companion **Manifest V3 Auto-Login Browser Extension** (`browser-exte
 
 ---
 
-## Download
+## Download & Demo Preview
 
 Download the latest APK and browser extension directly from the **[Releases](../../releases)** page:
 
 - **Android App:** `HikRouter-v18-debug.apk`
 - **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v18.zip`
+
+> **No Hikvision router on hand?** Install the APK and tap **Preview UI (Demo Snapshot)** on the login screen to explore all 5 tabs, live throughput charts, speed test simulation, and device management with built-in demo data.
+
+---
+
+## Screenshots (Light Mode)
+
+<table>
+  <tr>
+    <td align="center"><strong>Home Dashboard</strong><br /><img src="docs/screenshots/01-home-dashboard.jpg" width="210" alt="Home Dashboard" /></td>
+    <td align="center"><strong>Devices &amp; Access</strong><br /><img src="docs/screenshots/02-devices-list.jpg" width="210" alt="Devices and Access" /></td>
+    <td align="center"><strong>QoS Speed Cap &amp; Block</strong><br /><img src="docs/screenshots/03-device-qos-sheet.jpg" width="210" alt="QoS Speed Limit Sheet" /></td>
+    <td align="center"><strong>Wi-Fi &amp; Signal Power</strong><br /><img src="docs/screenshots/04-wifi-settings.jpg" width="210" alt="Wi-Fi Settings" /></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Speed Test &amp; WAN</strong><br /><img src="docs/screenshots/05-internet-speedtest.jpg" width="210" alt="Internet Speed Test and WAN" /></td>
+    <td align="center"><strong>LAN &amp; IP-MAC Binding</strong><br /><img src="docs/screenshots/06-lan-ip-mac-binding.jpg" width="210" alt="LAN and IP-MAC Binding" /></td>
+    <td align="center"><strong>Tools &amp; Intruder Watch</strong><br /><img src="docs/screenshots/07-tools-intruder-watch.jpg" width="210" alt="Tools and Intruder Watch" /></td>
+    <td align="center"><strong>Built-in Demo Mode</strong><br /><sub>Supports both <b>Light</b> &amp; <b>Dark</b> themes, 5 live speed visualizers, and offline UI preview.</sub></td>
+  </tr>
+</table>
 
 ---
 
