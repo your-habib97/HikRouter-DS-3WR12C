@@ -17,6 +17,11 @@ import com.example.data.model.WifiBeamformingDto
 import com.example.data.model.WifiGuestDto
 import com.example.data.model.WifiPowerDto
 import com.example.data.model.WifiWpsDto
+import com.example.data.network.computeAdaptiveUploadChunkBytes
+import com.example.data.network.computeThroughputMbps
+import com.example.data.network.medianInt
+import com.example.data.network.trimExtremeSamples
+import com.example.data.prefs.DeviceIconType
 import com.example.data.prefs.ThroughputAnimationStyle
 import com.example.data.repository.NatPayloadCodec
 import com.example.data.repository.OnlineQosPayloadCodec
@@ -481,5 +486,34 @@ class RouterAuthCryptoTest {
     assertEquals(1, nextRun.newAlerts.size)
     assertEquals("AA:BB:CC:DD:EE:01", nextRun.newAlerts[0].mac)
     assertEquals(com.example.data.model.IntruderAlertStatus.PENDING, nextRun.newAlerts[0].status)
+  }
+
+  @Test
+  fun deviceIconTypeMapsAllKeysAndFallsBackToAuto() {
+    assertEquals(9, DeviceIconType.entries.size)
+    assertEquals(DeviceIconType.AUTO, DeviceIconType.fromKey("auto"))
+    assertEquals(DeviceIconType.PHONE, DeviceIconType.fromKey("phone"))
+    assertEquals(DeviceIconType.LAPTOP, DeviceIconType.fromKey("laptop"))
+    assertEquals(DeviceIconType.TV, DeviceIconType.fromKey("tv"))
+    assertEquals(DeviceIconType.CAMERA, DeviceIconType.fromKey("camera"))
+    assertEquals(DeviceIconType.TABLET, DeviceIconType.fromKey("tablet"))
+    assertEquals(DeviceIconType.DESKTOP, DeviceIconType.fromKey("desktop"))
+    assertEquals(DeviceIconType.CONSOLE, DeviceIconType.fromKey("console"))
+    assertEquals(DeviceIconType.ROUTER, DeviceIconType.fromKey("router"))
+    assertEquals(DeviceIconType.AUTO, DeviceIconType.fromKey(null))
+    assertEquals(DeviceIconType.AUTO, DeviceIconType.fromKey("unknown_icon"))
+  }
+
+  @Test
+  fun speedTestMathHelpersWorkCorrectly() {
+    assertEquals(42, medianInt(listOf(120, 40, 42, 45, 38)))
+    assertEquals(42, medianInt(listOf(38, 40, 44, 90)))
+    assertEquals(40.0, computeThroughputMbps(5_000_000L, 1_000_000_000L), 0.01)
+    assertEquals(0.0, computeThroughputMbps(0L, 1_000_000_000L), 0.001)
+    assertEquals(256 * 1024, computeAdaptiveUploadChunkBytes(100_000.0))
+    assertEquals(4 * 1024 * 1024, computeAdaptiveUploadChunkBytes(20_000_000.0))
+    val trimmed = trimExtremeSamples(listOf(1.0, 20.0, 22.0, 24.0, 250.0))
+    assertEquals(listOf(20.0, 22.0, 24.0), trimmed)
+    assertEquals(22.0, trimmed.average(), 0.001)
   }
 }

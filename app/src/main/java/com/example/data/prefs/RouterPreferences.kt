@@ -46,6 +46,27 @@ enum class ThroughputAnimationStyle(
   }
 }
 
+enum class DeviceIconType(
+  val storageKey: String,
+  val label: String,
+) {
+  AUTO("auto", "Auto"),
+  PHONE("phone", "Phone"),
+  LAPTOP("laptop", "Laptop"),
+  TV("tv", "TV"),
+  CAMERA("camera", "Camera"),
+  TABLET("tablet", "Tablet"),
+  DESKTOP("desktop", "Desktop"),
+  CONSOLE("console", "Console"),
+  ROUTER("router", "Router");
+
+  companion object {
+    fun fromKey(raw: String?): DeviceIconType {
+      return entries.firstOrNull { it.storageKey == raw } ?: AUTO
+    }
+  }
+}
+
 data class RouterUserPrefs(
   val gatewayUrl: String = "http://192.168.0.1",
   val darkTheme: Boolean = true,
@@ -65,6 +86,8 @@ class RouterPreferences(private val context: Context) {
   private val seenListAdapter = moshi.adapter<List<SeenDeviceRecord>>(seenListType)
   private val alertListType = Types.newParameterizedType(List::class.java, IntruderAlertRecord::class.java)
   private val alertListAdapter = moshi.adapter<List<IntruderAlertRecord>>(alertListType)
+  private val stringMapType = Types.newParameterizedType(Map::class.java, String::class.java, String::class.java)
+  private val stringMapAdapter = moshi.adapter<Map<String, String>>(stringMapType)
 
   private object Keys {
     val GATEWAY_URL = stringPreferencesKey("gateway_url")
@@ -77,6 +100,7 @@ class RouterPreferences(private val context: Context) {
     val ENCRYPTED_PASSWORD = stringPreferencesKey("encrypted_password")
     val SEEN_DEVICES_JSON = stringPreferencesKey("seen_devices_json")
     val INTRUDER_ALERTS_JSON = stringPreferencesKey("intruder_alerts_json")
+    val DEVICE_ICONS_JSON = stringPreferencesKey("device_icons_json")
   }
 
   val prefsFlow: Flow<RouterUserPrefs> =
@@ -103,6 +127,12 @@ class RouterPreferences(private val context: Context) {
   val intruderAlertsFlow: Flow<List<IntruderAlertRecord>> =
     context.routerDataStore.data.map { prefs ->
       parseIntruderAlerts(prefs[Keys.INTRUDER_ALERTS_JSON].orEmpty())
+    }
+
+  val deviceIconsFlow: Flow<Map<String, DeviceIconType>> =
+    context.routerDataStore.data.map { prefs ->
+      parseDeviceIcons(prefs[Keys.DEVICE_ICONS_JSON].orEmpty())
+        .mapValues { (_, key) -> DeviceIconType.fromKey(key) }
     }
 
   suspend fun getCurrentPrefs(): RouterUserPrefs = prefsFlow.first()
@@ -304,6 +334,20 @@ class RouterPreferences(private val context: Context) {
     context.routerDataStore.edit { it[Keys.INTRUDER_POLL_INTERVAL_SEC] = seconds.coerceIn(30, 60) }
   }
 
+  suspend fun setDeviceIcon(mac: String, iconType: DeviceIconType) {
+    val normalized = mac.trim().lowercase()
+    if (normalized.isBlank()) return
+    context.routerDataStore.edit { prefs ->
+      val current = parseDeviceIcons(prefs[Keys.DEVICE_ICONS_JSON].orEmpty()).toMutableMap()
+      if (iconType == DeviceIconType.AUTO) {
+        current.remove(normalized)
+      } else {
+        current[normalized] = iconType.storageKey
+      }
+      prefs[Keys.DEVICE_ICONS_JSON] = stringMapAdapter.toJson(current)
+    }
+  }
+
   private fun parseSeenDevices(rawJson: String): List<SeenDeviceRecord> {
     if (rawJson.isBlank()) return emptyList()
     return runCatching { seenListAdapter.fromJson(rawJson).orEmpty() }.getOrDefault(emptyList())
@@ -312,6 +356,11 @@ class RouterPreferences(private val context: Context) {
   private fun parseIntruderAlerts(rawJson: String): List<IntruderAlertRecord> {
     if (rawJson.isBlank()) return emptyList()
     return runCatching { alertListAdapter.fromJson(rawJson).orEmpty() }.getOrDefault(emptyList())
+  }
+
+  private fun parseDeviceIcons(rawJson: String): Map<String, String> {
+    if (rawJson.isBlank()) return emptyMap()
+    return runCatching { stringMapAdapter.fromJson(rawJson).orEmpty() }.getOrDefault(emptyMap())
   }
 
   companion object {

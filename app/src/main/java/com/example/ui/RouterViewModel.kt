@@ -32,6 +32,7 @@ import com.example.data.network.AuthResult
 import com.example.data.network.SessionExpiredException
 import com.example.data.network.SpeedTestEngine
 import com.example.data.network.SpeedTestState
+import com.example.data.prefs.DeviceIconType
 import com.example.data.prefs.RouterPreferences
 import com.example.data.prefs.RouterUserPrefs
 import com.example.data.repository.IntruderMonitorRuntime
@@ -66,6 +67,7 @@ data class RouterUiState(
   val isDemoMode: Boolean = false,
   val isLoggingIn: Boolean = false,
   val isAutoConnecting: Boolean = false,
+  val autoConnectStatus: String = "",
   val requiresPasswordSetup: Boolean = false,
   val loginError: String? = null,
   val unreachableError: String? = null,
@@ -81,6 +83,7 @@ data class RouterUiState(
   val speedTest: SpeedTestState = SpeedTestState(),
   val devices: List<OnlineDeviceDto> = emptyList(),
   val macFilter: MacFilterDto? = null,
+  val deviceIcons: Map<String, DeviceIconType> = emptyMap(),
   val seenDevices: List<SeenDeviceRecord> = emptyList(),
   val intruderAlerts: List<IntruderAlertRecord> = emptyList(),
   val intruderMonitorRuntime: IntruderMonitorRuntime = IntruderMonitorRuntime(),
@@ -145,6 +148,11 @@ class RouterViewModel(
       }
     }
     viewModelScope.launch {
+      preferences.deviceIconsFlow.collect { icons ->
+        _uiState.update { it.copy(deviceIcons = icons) }
+      }
+    }
+    viewModelScope.launch {
       RouterSessionHolder.monitorRuntime.collect { runtime ->
         _uiState.update { it.copy(intruderMonitorRuntime = runtime) }
       }
@@ -171,6 +179,7 @@ class RouterViewModel(
       _uiState.update {
         it.copy(
           isAutoConnecting = true,
+          autoConnectStatus = "Connecting to $gatewayUrl...",
           requiresPasswordSetup = false,
           unreachableError = null,
           loginError = null,
@@ -186,9 +195,7 @@ class RouterViewModel(
           activeSessionPassword = savedPwd
           _uiState.update {
             it.copy(
-              isAuthenticated = true,
               isDemoMode = false,
-              isAutoConnecting = false,
               isLoggingIn = false,
               requiresPasswordSetup = false,
               loginError = null,
@@ -197,9 +204,21 @@ class RouterViewModel(
               speedHistory = emptyList(),
               peakDownKbps = 0f,
               peakUpKbps = 0f,
+              autoConnectStatus = "Loading router dashboard...",
             )
           }
-          refreshAllData()
+          // Stay on the unified HIK splash until initial router data finishes loading.
+          fetchAllRouterData(isInitialColdLoad = true)
+          if (_uiState.value.requiresPasswordSetup) {
+            return@launch
+          }
+          _uiState.update {
+            it.copy(
+              isAuthenticated = true,
+              isAutoConnecting = false,
+              autoConnectStatus = "",
+            )
+          }
           startPolling()
         }
         is AuthResult.WrongPassword -> {
@@ -547,55 +566,60 @@ class RouterViewModel(
   }
 
   fun refreshAllData() {
-    viewModelScope.launch {
-      _uiState.update { it.copy(isLoadingAll = true) }
-      try {
-        val status = repository.fetchStatus()
-        val qos = repository.fetchQos()
-        val wifi = repository.fetchWifi()
-        val wan = repository.fetchWan()
-        val tools = repository.fetchSysTools()
-        val powerSave =
-          try {
-            repository.fetchPowerSave()
-          } catch (e: SessionExpiredException) {
-            throw e
-          } catch (_: Exception) {
-            null
-          }
-        val nat =
-          try {
-            repository.fetchNat()
-          } catch (e: SessionExpiredException) {
-            throw e
-          } catch (_: Exception) {
-            null
-          }
-        if (powerSave?.wifiTime?.wifiTimeEn?.isNotBlank() == true) {
-          currentWifiTimeEn = powerSave.wifiTime.wifiTimeEn
+    viewModelScope.launch { fetchAllRouterData(isInitialColdLoad = false) }
+  }
+
+  private suspend fun fetchAllRouterData(isInitialColdLoad: Boolean) {
+    _uiState.update { it.copy(isLoadingAll = true) }
+    try {
+      val status = repository.fetchStatus()
+      val qos = repository.fetchQos()
+      val wifi = repository.fetchWifi()
+      val wan = repository.fetchWan()
+      val tools = repository.fetchSysTools()
+      val powerSave =
+        try {
+          repository.fetchPowerSave()
+        } catch (e: SessionExpiredException) {
+          throw e
+        } catch (_: Exception) {
+          null
         }
-        recordStatusSample(status)
-        _uiState.update {
-          it.copy(
-            isLoadingAll = false,
-            status = status,
-            devices = qos.onlineList,
-            macFilter = qos.macFilter,
-            wifi = wifi,
-            wan = wan,
-            sysTools = tools,
-            nat = nat ?: it.nat,
-            isLedEnabled = powerSave?.isLedOn ?: it.isLedEnabled,
-            apiLogs = repository.currentLogs(),
-          )
+      val nat =
+        try {
+          repository.fetchNat()
+        } catch (e: SessionExpiredException) {
+          throw e
+        } catch (_: Exception) {
+          null
         }
-        processSeenAndAlerts(qos)
-      } catch (_: SessionExpiredException) {
-        handleSessionExpired()
-      } catch (e: Exception) {
-        _uiState.update { it.copy(isLoadingAll = false) }
-        _snackbarEvents.tryEmit("Refresh failed: ${e.localizedMessage ?: "Network error"}")
+      if (powerSave?.wifiTime?.wifiTimeEn?.isNotBlank() == true) {
+        currentWifiTimeEn = powerSave.wifiTime.wifiTimeEn
       }
+      recordStatusSample(status)
+      _uiState.update {
+        it.copy(
+          isLoadingAll = false,
+          status = status,
+          devices = qos.onlineList,
+          macFilter = qos.macFilter,
+          wifi = wifi,
+          wan = wan,
+          sysTools = tools,
+          nat = nat ?: it.nat,
+          isLedEnabled = powerSave?.isLedOn ?: it.isLedEnabled,
+          apiLogs = repository.currentLogs(),
+        )
+      }
+      processSeenAndAlerts(qos)
+    } catch (_: SessionExpiredException) {
+      if (isInitialColdLoad) {
+        _uiState.update { it.copy(isAutoConnecting = false, isLoadingAll = false, autoConnectStatus = "") }
+      }
+      handleSessionExpired()
+    } catch (e: Exception) {
+      _uiState.update { it.copy(isLoadingAll = false) }
+      _snackbarEvents.tryEmit("Refresh failed: ${e.localizedMessage ?: "Network error"}")
     }
   }
 
@@ -625,6 +649,12 @@ class RouterViewModel(
 
   fun updateDeviceFilter(filter: DeviceFilter) {
     _uiState.update { it.copy(deviceFilter = filter) }
+  }
+
+  fun setDeviceIcon(mac: String, iconType: DeviceIconType) {
+    viewModelScope.launch {
+      preferences.setDeviceIcon(mac, iconType)
+    }
   }
 
   fun saveDeviceQos(

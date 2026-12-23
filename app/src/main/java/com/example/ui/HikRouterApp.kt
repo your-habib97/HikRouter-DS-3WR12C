@@ -1,5 +1,7 @@
 package com.example.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -101,7 +103,12 @@ fun HikRouterApp(
   }
 
   HikRouterTheme(darkTheme = uiState.userPrefs.darkTheme) {
-    if (!uiState.isAuthenticated) {
+    Crossfade(
+      targetState = uiState.isAuthenticated,
+      animationSpec = tween(durationMillis = 260),
+      label = "startup_auth_crossfade",
+    ) { authenticated ->
+    if (!authenticated) {
       RouterConnectionGateScreen(
         uiState = uiState,
         onLogin = viewModel::login,
@@ -240,6 +247,7 @@ fun HikRouterApp(
                       onAddWhitelistMac = viewModel::addWhitelistMac,
                       onRemoveWhitelistMac = viewModel::removeWhitelistMac,
                       onSwitchMacFilterMode = viewModel::switchMacFilterMode,
+                      onSetDeviceIcon = viewModel::setDeviceIcon,
                       onTrustAlert = viewModel::trustIntruderAlert,
                       onBlockAlert = viewModel::blockIntruderAlert,
                     )
@@ -307,6 +315,7 @@ fun HikRouterApp(
           )
         }
       }
+    }
     }
   }
 }
