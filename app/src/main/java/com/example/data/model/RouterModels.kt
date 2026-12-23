@@ -468,6 +468,13 @@ data class PingDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class LocalhostDto(
+  val localhostMAC: String = "",
+  val localhost: String = "",
+  val lanMask: String = "255.255.255.0",
+)
+
+@JsonClass(generateAdapter = true)
 data class NatResponse(
   val staticIPList: List<StaticIpBindingDto> = emptyList(),
   val IPTV: IptvDto? = null,
@@ -475,6 +482,7 @@ data class NatResponse(
   val dmz: DmzDto? = null,
   val upnp: UpnpDto? = null,
   val macFilter: MacFilterDto? = null,
+  val localhost: LocalhostDto? = null,
   val ping: PingDto? = null,
   val errCode: Int? = null,
 )

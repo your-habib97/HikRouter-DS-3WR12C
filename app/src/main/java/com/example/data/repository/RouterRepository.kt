@@ -321,17 +321,29 @@ class RouterRepository(private val apiClient: RouterApiClient) {
     return apiClient.postForm("/goform/setNAT", params)
   }
 
+  suspend fun saveMacFilter(
+    currentNat: NatResponse?,
+    filterMode: String,
+    items: List<com.example.data.model.MacFilterItemDto>,
+  ): RouterActionResponse {
+    val normalizedMode = if (filterMode.equals("pass", ignoreCase = true)) "pass" else "deny"
+    if (_isDemoMode.value) {
+      demoProvider.updateMacFilterFromNat(normalizedMode, items)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      NatPayloadCodec.buildSetNatFormParams(
+        currentNat = currentNat,
+        overrideFilterMode = normalizedMode,
+        updatedFilterItems = items,
+      )
+    return apiClient.postForm("/goform/setNAT", params)
+  }
+
   suspend fun saveBlacklistMacs(
     currentNat: NatResponse?,
     blacklistItems: List<com.example.data.model.MacFilterItemDto>,
-  ): RouterActionResponse {
-    if (_isDemoMode.value) {
-      demoProvider.updateBlacklistFromNat(blacklistItems)
-      return RouterActionResponse(errCode = 0)
-    }
-    val params = NatPayloadCodec.buildSetNatFormParams(currentNat, updatedBlacklistItems = blacklistItems)
-    return apiClient.postForm("/goform/setNAT", params)
-  }
+  ): RouterActionResponse = saveMacFilter(currentNat, "deny", blacklistItems)
 
   suspend fun rebootRouter(): RouterActionResponse {
     if (_isDemoMode.value) {

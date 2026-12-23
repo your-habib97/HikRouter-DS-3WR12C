@@ -237,6 +237,9 @@ fun HikRouterApp(
                       onSaveDeviceQos = viewModel::saveDeviceQos,
                       onAddBlacklistMac = viewModel::addBlacklistMac,
                       onUnblockBlacklisted = viewModel::unblockBlacklistedMac,
+                      onAddWhitelistMac = viewModel::addWhitelistMac,
+                      onRemoveWhitelistMac = viewModel::removeWhitelistMac,
+                      onSwitchMacFilterMode = viewModel::switchMacFilterMode,
                       onTrustAlert = viewModel::trustIntruderAlert,
                       onBlockAlert = viewModel::blockIntruderAlert,
                     )

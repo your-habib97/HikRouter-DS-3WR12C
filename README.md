@@ -1,4 +1,4 @@
-# HikRouter (`v18`)
+# HikRouter (`v19`)
 
 Native Android (Kotlin + Jetpack Compose + Material 3) router management app for the **Hikvision DS-3WR12C** (`192.168.0.1`), built to give full mobile control without needing Desktop Mode in a browser.
 
@@ -10,8 +10,8 @@ Includes a companion **Manifest V3 Auto-Login Browser Extension** (`browser-exte
 
 Download the latest APK and browser extension directly from the **[Releases](../../releases)** page:
 
-- **Android App:** `HikRouter-v18-debug.apk`
-- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v18.zip`
+- **Android App:** `HikRouter-v19-debug.apk`
+- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v19.zip`
 
 > **No Hikvision router on hand?** Install the APK and tap **Preview UI (Demo Snapshot)** on the login screen to explore all 5 tabs, live throughput charts, speed test simulation, and device management with built-in demo data.
 
@@ -42,9 +42,11 @@ Download the latest APK and browser extension directly from the **[Releases](../
   - Live WAN status, uptime, firmware version, and 5 switchable live throughput animations (Wave, Bars, Gauges, Radar, Flow) with 1-tap cycling and smooth rolling speed transitions.
   - One-tap **Router LED Control** (`ON` / `OFF`) and quick reboot.
 - **Connected Devices & QoS**
-  - Filter devices by `All`, `5 GHz`, `2.4 GHz`, `Wired`, or `Blocked` (showing both internet-blocked clients and router MAC Filter Blacklist status).
-  - Search connected clients, edit device nicknames, set download/upload speed caps in either **KB/s or MB/s** (automatically converted to KB/s for the router), or block/unblock internet access safely.
-  - Inline pending unknown-device banners with 1-tap **Trust** or **Block**.
+  - Filter devices by `All`, `5 GHz`, `2.4 GHz`, `Wired`, or `Blocked` / `Whitelist` (dynamic label matching the router's active MAC Filter mode).
+  - Switch safely between **Blacklist** (`deny`) and **Whitelist** (`pass`) modes with confirmation dialogs, empty-list protection, and current admin/proxy device (`localhostMAC`) lockout warnings.
+  - Add or remove MAC addresses directly in either mode; in **Whitelist** mode, the Client Management access toggle is automatically hidden to match the router firmware.
+  - Search connected clients, edit device nicknames, and set download/upload speed caps in either **KB/s or MB/s** (automatically converted to KB/s for the router).
+  - Inline pending unknown-device banners with 1-tap **Trust** or **Block** (Whitelist-aware).
 - **Wi-Fi Settings**
   - Independent or unified **2.4 GHz & 5 GHz** configuration (SSID, password, scannable Wi-Fi QR code, plus collapsible **Advanced** settings for Hide SSID, security mode, dynamic channels, and bandwidth).
   - **Guest Wi-Fi** with unified/separate band support, validity (`4 hours`, `8 hours`, `Always`), and shared download speed limit (`Unlimited`, `2/4/8 Mbps`, or custom).
@@ -62,9 +64,9 @@ Download the latest APK and browser extension directly from the **[Releases](../
 
 ## Browser Extension Installation (Mises Browser)
 
-1. Download `hikrouter-auto-login-v18.zip` from **[Releases](../../releases)**.
+1. Download `hikrouter-auto-login-v19.zip` from **[Releases](../../releases)**.
 2. Open **Mises Browser** -> **Menu** -> **Extensions**.
-3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v18.zip`.
+3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v19.zip`.
 4. Open **HikRouter Auto Login** from Extensions, enter your router admin password once, and tap **Save Password**.
 
 ---

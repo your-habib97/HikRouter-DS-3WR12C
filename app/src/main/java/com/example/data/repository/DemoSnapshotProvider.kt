@@ -468,6 +468,12 @@ class DemoSnapshotProvider {
       dmz = DmzDto(dmzEn = "false"),
       upnp = UpnpDto(upnpEn = "true"),
       macFilter = MacFilterDto(curFilterMode = currentFilterMode, macFilterList = macFilterItems.toList()),
+      localhost =
+        com.example.data.model.LocalhostDto(
+          localhostMAC = "96:94:DB:17:58:61",
+          localhost = "192.168.0.101",
+          lanMask = "255.255.255.0",
+        ),
       ping = PingDto(pingEn = "true"),
     )
 
@@ -476,16 +482,38 @@ class DemoSnapshotProvider {
     recordDemoLog("POST", "/goform/setNAT", "module1=staticIPList&count=${updated.size}")
   }
 
-  fun updateBlacklistFromNat(blacklistItems: List<MacFilterItemDto>) {
-    val keptPass = macFilterItems.filter { it.isWhitelist }
-    val normalizedDeny =
-      blacklistItems.map { item ->
-        item.copy(mac = item.mac.trim().lowercase(), filterMode = "deny")
+  fun updateMacFilterFromNat(filterMode: String, items: List<MacFilterItemDto>) {
+    val normalizedMode = if (filterMode.equals("pass", ignoreCase = true)) "pass" else "deny"
+    currentFilterMode = normalizedMode
+    val keptOpposite =
+      macFilterItems.filter {
+        if (normalizedMode == "pass") !it.isWhitelist else it.isWhitelist
       }
-    macFilterItems = (keptPass + normalizedDeny).toMutableList()
-    val deniedMacs = normalizedDeny.map { it.normalizedMac }.toSet()
-    devices.removeAll { it.qosListMac.trim().lowercase() in deniedMacs }
-    recordDemoLog("POST", "/goform/setNAT", "module6=macFilter&filterMode=deny&count=${normalizedDeny.size}")
+    val updatedItems =
+      items.map { item ->
+        item.copy(mac = item.mac.trim(), filterMode = normalizedMode)
+      }
+    macFilterItems = (keptOpposite + updatedItems).toMutableList()
+    if (normalizedMode == "deny") {
+      val deniedMacs = updatedItems.map { it.normalizedMac }.toSet()
+      devices.removeAll { it.qosListMac.trim().lowercase() in deniedMacs }
+    } else {
+      val allowedMacs = updatedItems.map { it.normalizedMac }.toSet()
+      devices =
+        devices
+          .filter { it.qosListMac.trim().lowercase() in allowedMacs }
+          .map { it.copy(qosListAccess = "true") }
+          .toMutableList()
+    }
+    recordDemoLog(
+      "POST",
+      "/goform/setNAT",
+      "module6=macFilter&filterMode=$normalizedMode&count=${updatedItems.size}",
+    )
+  }
+
+  fun updateBlacklistFromNat(blacklistItems: List<MacFilterItemDto>) {
+    updateMacFilterFromNat("deny", blacklistItems)
   }
 
   fun recordDemoLog(method: String, endpoint: String, params: String) {

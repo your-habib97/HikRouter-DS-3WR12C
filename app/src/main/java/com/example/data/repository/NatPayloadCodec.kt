@@ -14,12 +14,20 @@ object NatPayloadCodec {
     currentNat: NatResponse?,
     updatedStaticList: List<StaticIpBindingDto> = currentNat?.staticIPList.orEmpty(),
     updatedBlacklistItems: List<MacFilterItemDto>? = null,
+    overrideFilterMode: String? = null,
+    updatedFilterItems: List<MacFilterItemDto>? = null,
   ): Map<String, String> {
     val macFilter = currentNat?.macFilter ?: MacFilterDto()
-    val filterMode = macFilter.curFilterMode.ifBlank { "deny" }
+    val filterMode =
+      overrideFilterMode
+        ?.trim()
+        ?.takeIf { it.equals("pass", ignoreCase = true) || it.equals("deny", ignoreCase = true) }
+        ?.lowercase()
+        ?: macFilter.curFilterMode.ifBlank { "deny" }
 
     val activeFilterItems =
-      updatedBlacklistItems
+      updatedFilterItems
+        ?: updatedBlacklistItems
         ?: macFilter.macFilterList.filter { it.filterMode.equals(filterMode, ignoreCase = true) }
 
     val activeFilterRows =
@@ -27,10 +35,9 @@ object NatPayloadCodec {
         ""
       } else {
         activeFilterItems.joinToString("\n") { item ->
-          val host =
-            sanitizeField(item.hostname).takeUnless { it.equals("Unknown", ignoreCase = true) }.orEmpty()
+          val host = sanitizeField(item.hostname)
           val rem = sanitizeField(item.remark)
-          val mac = item.mac.trim().uppercase()
+          val mac = item.mac.trim()
           "$host\t$rem\t$mac"
         } + "\n"
       }

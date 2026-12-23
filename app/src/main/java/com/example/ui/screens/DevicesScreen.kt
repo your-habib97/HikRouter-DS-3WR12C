@@ -32,6 +32,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -86,12 +88,24 @@ fun DevicesScreen(
   onSaveDeviceQos: (OnlineDeviceDto, String, String, String, Boolean) -> Unit,
   onAddBlacklistMac: (mac: String, remark: String) -> Unit,
   onUnblockBlacklisted: (MacFilterItemDto) -> Unit,
+  onAddWhitelistMac: (mac: String, remark: String) -> Unit,
+  onRemoveWhitelistMac: (MacFilterItemDto) -> Unit,
+  onSwitchMacFilterMode: (targetMode: String) -> Unit,
   onTrustAlert: (IntruderAlertRecord) -> Unit,
   onBlockAlert: (IntruderAlertRecord) -> Unit,
 ) {
   var editingDevice by remember { mutableStateOf<OnlineDeviceDto?>(null) }
   var searchExpanded by remember { mutableStateOf(false) }
   var showAddBlacklistDialog by remember { mutableStateOf(false) }
+  var showAddWhitelistDialog by remember { mutableStateOf(false) }
+  var pendingModeSwitch by remember { mutableStateOf<String?>(null) }
+  var pendingWhitelistRemove by remember { mutableStateOf<MacFilterItemDto?>(null) }
+  val isWhitelistMode = uiState.macFilter?.isWhitelistMode == true
+  val localhostMac = remember(uiState.nat) { uiState.nat?.localhost?.localhostMAC?.trim().orEmpty() }
+  val onlineMacSet =
+    remember(uiState.devices) {
+      uiState.devices.map { it.qosListMac.trim().lowercase() }.toSet()
+    }
   val pendingAlerts =
     remember(uiState.intruderAlerts) {
       uiState.intruderAlerts.filter { it.status == IntruderAlertStatus.PENDING }
@@ -119,25 +133,45 @@ fun DevicesScreen(
       }
     }
 
+  val allBlacklistItems =
+    remember(uiState.macFilter) {
+      uiState.macFilter?.macFilterList.orEmpty().filter { !it.isWhitelist }
+    }
+
   val activeBlacklistItems =
-    remember(uiState.macFilter, uiState.deviceSearch) {
-      val mf = uiState.macFilter ?: return@remember emptyList()
-      if (mf.isWhitelistMode) return@remember emptyList()
+    remember(allBlacklistItems, isWhitelistMode, uiState.deviceSearch) {
+      if (isWhitelistMode) return@remember emptyList()
       val q = uiState.deviceSearch.trim().lowercase()
-      mf.macFilterList
-        .filter { !it.isWhitelist }
-        .filter { item ->
-          q.isEmpty() ||
-            item.displayName.lowercase().contains(q) ||
-            item.hostname.lowercase().contains(q) ||
-            item.mac.lowercase().contains(q)
-        }
+      allBlacklistItems.filter { item ->
+        q.isEmpty() ||
+          item.displayName.lowercase().contains(q) ||
+          item.hostname.lowercase().contains(q) ||
+          item.mac.lowercase().contains(q)
+      }
+    }
+
+  val allWhitelistItems =
+    remember(uiState.macFilter) {
+      uiState.macFilter?.macFilterList.orEmpty().filter { it.isWhitelist }
+    }
+
+  val activeWhitelistItems =
+    remember(allWhitelistItems, isWhitelistMode, uiState.deviceSearch) {
+      if (!isWhitelistMode) return@remember emptyList()
+      val q = uiState.deviceSearch.trim().lowercase()
+      allWhitelistItems.filter { item ->
+        q.isEmpty() ||
+          item.displayName.lowercase().contains(q) ||
+          item.hostname.lowercase().contains(q) ||
+          item.mac.lowercase().contains(q)
+      }
     }
 
   editingDevice?.let { device ->
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     DeviceQosBottomSheet(
       device = device,
+      isWhitelistMode = isWhitelistMode,
       isSaving = uiState.isSaving,
       sheetState = sheetState,
       onDismiss = { editingDevice = null },
@@ -149,14 +183,169 @@ fun DevicesScreen(
   }
 
   if (showAddBlacklistDialog) {
-    AddBlacklistMacDialog(
+    AddMacFilterDialog(
+      title = "Add MAC to Blacklist",
+      confirmLabel = "Blacklist",
+      isWhitelist = false,
       seenDevices = uiState.seenDevices,
       onlineDevices = uiState.devices,
-      existingBlacklist = activeBlacklistItems,
+      existingItems = allBlacklistItems,
+      localhostMac = localhostMac,
       onDismiss = { showAddBlacklistDialog = false },
       onConfirm = { mac, remark ->
         onAddBlacklistMac(mac, remark)
         showAddBlacklistDialog = false
+      },
+    )
+  }
+
+  if (showAddWhitelistDialog) {
+    AddMacFilterDialog(
+      title = "Add MAC to Whitelist",
+      confirmLabel = "Whitelist",
+      isWhitelist = true,
+      seenDevices = uiState.seenDevices,
+      onlineDevices = uiState.devices,
+      existingItems = allWhitelistItems,
+      localhostMac = localhostMac,
+      onDismiss = { showAddWhitelistDialog = false },
+      onConfirm = { mac, remark ->
+        onAddWhitelistMac(mac, remark)
+        showAddWhitelistDialog = false
+      },
+    )
+  }
+
+  pendingModeSwitch?.let { targetMode ->
+    val switchingToWhitelist = targetMode == "pass"
+    val localMissing =
+      switchingToWhitelist &&
+        localhostMac.isNotBlank() &&
+        allWhitelistItems.none { it.mac.trim().equals(localhostMac, ignoreCase = true) }
+    val whitelistEmpty = switchingToWhitelist && allWhitelistItems.isEmpty()
+
+    AlertDialog(
+      onDismissRequest = { pendingModeSwitch = null },
+      icon = {
+        Icon(
+          imageVector = if (localMissing || whitelistEmpty) Icons.Filled.Warning else Icons.Filled.VerifiedUser,
+          contentDescription = null,
+          tint = if (localMissing || whitelistEmpty) CoralAlert else MaterialTheme.colorScheme.primary,
+        )
+      },
+      title = {
+        Text(if (switchingToWhitelist) "Switch to Whitelist Mode?" else "Switch to Blacklist Mode?")
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (switchingToWhitelist) {
+            if (whitelistEmpty) {
+              Text(
+                text = "Your Whitelist is currently empty. Add at least one allowed device before switching to Whitelist mode to avoid losing router access.",
+                color = CoralAlert,
+              )
+            } else {
+              Text(
+                text = "Only the ${allWhitelistItems.size} whitelisted device(s) will be allowed to connect to Wi-Fi. Unknown devices will be rejected automatically.",
+              )
+              if (localMissing) {
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = CoralAlert.copy(alpha = 0.14f),
+                  border = BorderStroke(1.dp, CoralAlert.copy(alpha = 0.55f)),
+                ) {
+                  Text(
+                    text = "Lockout warning: This admin/proxy device (${localhostMac.uppercase()}) is NOT in your Whitelist. Switching now may cut off your connection.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CoralAlert,
+                    modifier = Modifier.padding(10.dp),
+                  )
+                }
+              }
+            }
+          } else {
+            Text(
+              text = "All devices will be allowed to connect to Wi-Fi except the ${allBlacklistItems.size} device(s) in your Blacklist. Client Management block toggles will become available again.",
+            )
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onSwitchMacFilterMode(targetMode)
+            pendingModeSwitch = null
+          },
+          enabled = !whitelistEmpty && !uiState.isSaving,
+          colors =
+            if (localMissing) ButtonDefaults.buttonColors(containerColor = CoralAlert)
+            else ButtonDefaults.buttonColors(),
+          modifier = Modifier.testTag("confirm_switch_mac_mode_button"),
+        ) {
+          Text(if (switchingToWhitelist) "Enable Whitelist" else "Enable Blacklist")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingModeSwitch = null }) { Text("Cancel") }
+      },
+    )
+  }
+
+  pendingWhitelistRemove?.let { item ->
+    val isLocalDevice =
+      localhostMac.isNotBlank() && item.mac.trim().equals(localhostMac, ignoreCase = true)
+    val isLastItem = allWhitelistItems.size <= 1
+
+    AlertDialog(
+      onDismissRequest = { pendingWhitelistRemove = null },
+      icon = {
+        Icon(
+          imageVector = if (isLocalDevice || isLastItem) Icons.Filled.Warning else Icons.Filled.Block,
+          contentDescription = null,
+          tint = CoralAlert,
+        )
+      },
+      title = { Text("Remove from Whitelist?") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Remove ${item.displayName} (${item.mac.uppercase()}) from the allowed Whitelist?")
+          if (isLastItem) {
+            Text(
+              text = "This is the last allowed device. Switch to Blacklist mode instead to avoid locking everyone out.",
+              style = MaterialTheme.typography.bodySmall,
+              color = CoralAlert,
+            )
+          } else if (isLocalDevice) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = CoralAlert.copy(alpha = 0.14f),
+              border = BorderStroke(1.dp, CoralAlert.copy(alpha = 0.55f)),
+            ) {
+              Text(
+                text = "Lockout warning: This MAC matches your current admin/proxy device. Removing it may immediately disconnect your remote access!",
+                style = MaterialTheme.typography.bodySmall,
+                color = CoralAlert,
+                modifier = Modifier.padding(10.dp),
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onRemoveWhitelistMac(item)
+            pendingWhitelistRemove = null
+          },
+          enabled = !isLastItem && !uiState.isSaving,
+          colors = ButtonDefaults.buttonColors(containerColor = CoralAlert),
+          modifier = Modifier.testTag("confirm_remove_whitelist_button"),
+        ) {
+          Text("Remove")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingWhitelistRemove = null }) { Text("Cancel") }
       },
     )
   }
@@ -225,18 +414,29 @@ fun DevicesScreen(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         DeviceFilter.entries.forEach { filter ->
+          val chipLabel =
+            if (filter == DeviceFilter.BLOCKED && isWhitelistMode) "Whitelist"
+            else filter.label
           FilterChip(
             selected = uiState.deviceFilter == filter,
             onClick = { onFilterChange(filter) },
-            label = { Text(filter.label, maxLines = 1, softWrap = false) },
+            label = { Text(chipLabel, maxLines = 1, softWrap = false) },
             modifier = Modifier.testTag("device_filter_${filter.name.lowercase()}"),
           )
         }
       }
     }
 
-    val showBlacklistEntries = uiState.deviceFilter == DeviceFilter.BLOCKED && activeBlacklistItems.isNotEmpty()
-    if (filteredDevices.isEmpty() && !showBlacklistEntries && uiState.deviceFilter != DeviceFilter.BLOCKED) {
+    val showBlacklistEntries =
+      uiState.deviceFilter == DeviceFilter.BLOCKED && !isWhitelistMode && activeBlacklistItems.isNotEmpty()
+    val showWhitelistEntries =
+      uiState.deviceFilter == DeviceFilter.BLOCKED && isWhitelistMode && activeWhitelistItems.isNotEmpty()
+    if (
+      filteredDevices.isEmpty() &&
+        !showBlacklistEntries &&
+        !showWhitelistEntries &&
+        uiState.deviceFilter != DeviceFilter.BLOCKED
+    ) {
       Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -278,49 +478,96 @@ fun DevicesScreen(
         }
         if (uiState.deviceFilter == DeviceFilter.BLOCKED) {
           item(key = "mac_filter_mode_banner") {
-            val isWhitelist = uiState.macFilter?.isWhitelistMode == true
             Surface(
               shape = MaterialTheme.shapes.medium,
               color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+              border =
+                BorderStroke(
+                  1.dp,
+                  if (isWhitelistMode) EmeraldOnline.copy(alpha = 0.45f)
+                  else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                ),
               modifier = Modifier.fillMaxWidth(),
             ) {
-              Row(
+              Column(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Column(
-                  modifier = Modifier.weight(1f).padding(end = 10.dp),
-                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
                 ) {
                   Text(
-                    text =
-                      if (isWhitelist) "MAC Filter Mode: Whitelist"
-                      else "Blacklist (${activeBlacklistItems.size})",
+                    text = "Access Control Mode",
                     style = MaterialTheme.typography.labelLarge,
                   )
-                  Text(
-                    text =
-                      if (isWhitelist) {
-                        "Router is in Whitelist mode. Only approved MACs can join Wi-Fi."
-                      } else {
-                        "Blocked MACs cannot connect to Wi-Fi. Add offline MACs directly or block online devices."
+                  Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                      selected = !isWhitelistMode,
+                      onClick = {
+                        if (isWhitelistMode && !uiState.isSaving) {
+                          pendingModeSwitch = "deny"
+                        }
                       },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
+                      label = { Text("Blacklist", maxLines = 1, softWrap = false) },
+                      modifier = Modifier.testTag("mode_chip_blacklist"),
+                    )
+                    FilterChip(
+                      selected = isWhitelistMode,
+                      onClick = {
+                        if (!isWhitelistMode && !uiState.isSaving) {
+                          pendingModeSwitch = "pass"
+                        }
+                      },
+                      label = { Text("Whitelist", maxLines = 1, softWrap = false) },
+                      modifier = Modifier.testTag("mode_chip_whitelist"),
+                    )
+                  }
                 }
-                if (!isWhitelist) {
+
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(
+                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                  ) {
+                    Text(
+                      text =
+                        if (isWhitelistMode) "Whitelist (${allWhitelistItems.size})"
+                        else "Blacklist (${allBlacklistItems.size})",
+                      style = MaterialTheme.typography.titleSmall,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                      text =
+                        if (isWhitelistMode) {
+                          "Only approved MACs can join Wi-Fi. Client Management block toggles are hidden in this mode."
+                        } else {
+                          "Blocked MACs cannot connect to Wi-Fi. Add offline MACs directly or block online devices."
+                        },
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
                   FilledTonalButton(
-                    onClick = { showAddBlacklistDialog = true },
+                    onClick = {
+                      if (isWhitelistMode) showAddWhitelistDialog = true
+                      else showAddBlacklistDialog = true
+                    },
                     enabled = !uiState.isSaving,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.height(40.dp).testTag("add_blacklist_mac_button"),
+                    modifier =
+                      Modifier
+                        .height(48.dp)
+                        .testTag(if (isWhitelistMode) "add_whitelist_mac_button" else "add_blacklist_mac_button"),
                   ) {
                     Icon(
                       imageVector = Icons.Filled.Add,
-                      contentDescription = "Add MAC to Blacklist",
+                      contentDescription = if (isWhitelistMode) "Add MAC to Whitelist" else "Add MAC to Blacklist",
                       modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(4.dp))
@@ -330,7 +577,7 @@ fun DevicesScreen(
               }
             }
           }
-          if (filteredDevices.isEmpty() && activeBlacklistItems.isEmpty()) {
+          if (!isWhitelistMode && filteredDevices.isEmpty() && activeBlacklistItems.isEmpty()) {
             item(key = "blocked_empty_hint") {
               Column(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 16.dp),
@@ -355,6 +602,46 @@ fun DevicesScreen(
                 )
               }
             }
+          }
+          if (isWhitelistMode && activeWhitelistItems.isEmpty()) {
+            item(key = "whitelist_empty_hint") {
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.VerifiedUser,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(44.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                  text = if (uiState.deviceSearch.isNotBlank()) "No matching whitelisted devices" else "No whitelisted devices",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = "Tap Add MAC above to allow a device to join Wi-Fi.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+        }
+        if (showWhitelistEntries) {
+          items(activeWhitelistItems, key = { "wl_${it.normalizedMac}" }) { item ->
+            val isLocalhost =
+              localhostMac.isNotBlank() && item.mac.trim().equals(localhostMac, ignoreCase = true)
+            val isOnline = item.normalizedMac in onlineMacSet
+            WhitelistedMacCard(
+              item = item,
+              isLocalhost = isLocalhost,
+              isOnline = isOnline,
+              isSaving = uiState.isSaving,
+              onRemove = { pendingWhitelistRemove = item },
+            )
           }
         }
         if (showBlacklistEntries) {
@@ -509,9 +796,105 @@ private fun BlacklistedMacCard(
         onClick = onUnblock,
         enabled = !isSaving,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-        modifier = Modifier.height(40.dp).testTag("unblock_blacklist_${item.normalizedMac}"),
+        modifier = Modifier.height(48.dp).testTag("unblock_blacklist_${item.normalizedMac}"),
       ) {
         Text("Unblock", maxLines = 1, softWrap = false)
+      }
+    }
+  }
+}
+
+@Composable
+private fun WhitelistedMacCard(
+  item: MacFilterItemDto,
+  isLocalhost: Boolean,
+  isOnline: Boolean,
+  isSaving: Boolean,
+  onRemove: () -> Unit,
+) {
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("whitelist_card_${item.normalizedMac}"),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surface,
+    border =
+      BorderStroke(
+        1.dp,
+        if (isLocalhost) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+        else EmeraldOnline.copy(alpha = 0.45f),
+      ),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = EmeraldOnline.copy(alpha = 0.14f),
+        modifier = Modifier.size(42.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.VerifiedUser,
+          contentDescription = item.displayName,
+          tint = EmeraldOnline,
+          modifier = Modifier.padding(9.dp),
+        )
+      }
+      Spacer(Modifier.width(12.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = item.displayName,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          if (isLocalhost) {
+            Surface(
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Text(
+                text = "ADMIN",
+                style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+          } else if (isOnline) {
+            Surface(
+              color = EmeraldOnline.copy(alpha = 0.15f),
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Text(
+                text = "ONLINE",
+                style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                color = EmeraldOnline,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+          }
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+          text = item.mac.uppercase(),
+          style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Spacer(Modifier.width(8.dp))
+      FilledTonalButton(
+        onClick = onRemove,
+        enabled = !isSaving,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        modifier = Modifier.height(48.dp).testTag("remove_whitelist_${item.normalizedMac}"),
+      ) {
+        Text("Remove", maxLines = 1, softWrap = false)
       }
     }
   }
@@ -660,6 +1043,7 @@ private fun DeviceRowCard(
 @Composable
 private fun DeviceQosBottomSheet(
   device: OnlineDeviceDto,
+  isWhitelistMode: Boolean,
   isSaving: Boolean,
   sheetState: androidx.compose.material3.SheetState,
   onDismiss: () -> Unit,
@@ -680,7 +1064,9 @@ private fun DeviceQosBottomSheet(
   var upLimit by remember(device) {
     mutableStateOf(RouterFormatters.formatSpeedCapForInput(device.qosListUpLimit, speedUnit))
   }
-  var allowAccess by remember(device) { mutableStateOf(!device.isBlocked) }
+  var allowAccess by remember(device, isWhitelistMode) {
+    mutableStateOf(if (isWhitelistMode) true else !device.isBlocked)
+  }
 
   val currentDownKbps = RouterFormatters.parseSpeedCapToKbps(downLimit, speedUnit)
   val currentUpKbps = RouterFormatters.parseSpeedCapToKbps(upLimit, speedUnit)
@@ -828,50 +1214,76 @@ private fun DeviceQosBottomSheet(
         )
       }
 
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color =
-          if (allowAccess) MaterialTheme.colorScheme.surfaceVariant
-          else CoralAlert.copy(alpha = 0.14f),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
+      if (isWhitelistMode) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = EmeraldOnline.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, EmeraldOnline.copy(alpha = 0.35f)),
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = if (allowAccess) "Internet Access Allowed" else "Internet Blocked (Client)",
-              style = MaterialTheme.typography.titleSmall,
-              fontWeight = FontWeight.SemiBold,
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Filled.VerifiedUser,
+              contentDescription = null,
+              tint = EmeraldOnline,
+              modifier = Modifier.size(20.dp),
             )
             Text(
-              text =
-                if (allowAccess) "Toggle off to block this client's internet access"
-                else "Client cannot access WAN while blocked",
+              text = "Whitelist mode is active — manage Wi-Fi access from the Whitelist tab.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          Switch(
-            checked = allowAccess,
-            onCheckedChange = { allowAccess = it },
-            modifier = Modifier.testTag("device_access_switch"),
-          )
+        }
+      } else {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color =
+            if (allowAccess) MaterialTheme.colorScheme.surfaceVariant
+            else CoralAlert.copy(alpha = 0.14f),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (allowAccess) "Internet Access Allowed" else "Internet Blocked (Client)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+              )
+              Text(
+                text =
+                  if (allowAccess) "Toggle off to block this client's internet access"
+                  else "Client cannot access WAN while blocked",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = allowAccess,
+              onCheckedChange = { allowAccess = it },
+              modifier = Modifier.testTag("device_access_switch"),
+            )
+          }
         }
       }
 
       Button(
         onClick = {
-          onSave(remark, currentDownKbps, currentUpKbps, allowAccess)
+          onSave(remark, currentDownKbps, currentUpKbps, if (isWhitelistMode) true else allowAccess)
         },
         enabled = !isSaving,
         modifier = Modifier.fillMaxWidth().height(50.dp).testTag("device_save_button"),
         colors =
-          if (allowAccess) ButtonDefaults.buttonColors()
+          if (isWhitelistMode || allowAccess) ButtonDefaults.buttonColors()
           else ButtonDefaults.buttonColors(containerColor = CoralAlert),
       ) {
-        Text(if (allowAccess) "Apply QoS Settings" else "Save & Block Device")
+        Text(if (isWhitelistMode || allowAccess) "Apply QoS Settings" else "Save & Block Device")
       }
       Spacer(Modifier.height(12.dp))
     }
@@ -879,10 +1291,14 @@ private fun DeviceQosBottomSheet(
 }
 
 @Composable
-private fun AddBlacklistMacDialog(
+private fun AddMacFilterDialog(
+  title: String,
+  confirmLabel: String,
+  isWhitelist: Boolean,
   seenDevices: List<SeenDeviceRecord>,
   onlineDevices: List<OnlineDeviceDto>,
-  existingBlacklist: List<MacFilterItemDto>,
+  existingItems: List<MacFilterItemDto>,
+  localhostMac: String,
   onDismiss: () -> Unit,
   onConfirm: (mac: String, remark: String) -> Unit,
 ) {
@@ -890,22 +1306,24 @@ private fun AddBlacklistMacDialog(
   var remarkInput by remember { mutableStateOf("") }
 
   val quickPickCandidates =
-    remember(seenDevices, onlineDevices, existingBlacklist) {
-      val alreadyBlocked = existingBlacklist.map { it.normalizedMac }.toSet()
-      val seenPairs =
-        seenDevices.map { it.normalizedMac to it.displayName }
-      val onlinePairs =
-        onlineDevices.map { it.qosListMac.trim().lowercase() to it.displayName }
+    remember(seenDevices, onlineDevices, existingItems, isWhitelist) {
+      val alreadyListed = existingItems.map { it.normalizedMac }.toSet()
+      val seenPairs = seenDevices.map { it.normalizedMac to it.displayName }
+      val onlinePairs = onlineDevices.map { it.qosListMac.trim().lowercase() to it.displayName }
       (onlinePairs + seenPairs)
-        .filter { (mac, _) -> mac.isNotBlank() && mac !in alreadyBlocked }
+        .filter { (mac, _) -> mac.isNotBlank() && mac !in alreadyListed }
         .distinctBy { it.first }
     }
 
   val macValid = RouterFormatters.isValidMacAddress(macInput)
+  val isLocalhostWarning =
+    !isWhitelist &&
+      localhostMac.isNotBlank() &&
+      macInput.trim().equals(localhostMac, ignoreCase = true)
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Add MAC to Blacklist") },
+    title = { Text(title) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (quickPickCandidates.isNotEmpty()) {
@@ -934,7 +1352,7 @@ private fun AddBlacklistMacDialog(
           value = macInput,
           onValueChange = { macInput = it.uppercase() },
           label = { Text("MAC Address") },
-          placeholder = { Text("A6:CF:73:1C:24:2E") },
+          placeholder = { Text("AA:BB:CC:DD:EE:FF") },
           singleLine = true,
           textStyle = MonoDataStyle,
           isError = macInput.isNotBlank() && !macValid,
@@ -944,7 +1362,10 @@ private fun AddBlacklistMacDialog(
             } else {
               null
             },
-          modifier = Modifier.fillMaxWidth().testTag("blacklist_mac_input"),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .testTag(if (isWhitelist) "whitelist_mac_input" else "blacklist_mac_input"),
         )
 
         OutlinedTextField(
@@ -953,18 +1374,34 @@ private fun AddBlacklistMacDialog(
           label = { Text("Remark (Optional)") },
           placeholder = { Text("Device name or note") },
           singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("blacklist_remark_input"),
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .testTag(if (isWhitelist) "whitelist_remark_input" else "blacklist_remark_input"),
         )
+
+        if (isLocalhostWarning) {
+          Text(
+            text = "Warning: This MAC matches your current admin/proxy device.",
+            style = MaterialTheme.typography.bodySmall,
+            color = CoralAlert,
+          )
+        }
       }
     },
     confirmButton = {
       Button(
         onClick = { onConfirm(macInput.trim().uppercase(), remarkInput.trim()) },
         enabled = macValid,
-        colors = ButtonDefaults.buttonColors(containerColor = CoralAlert),
-        modifier = Modifier.testTag("confirm_add_blacklist_button"),
+        colors =
+          if (isWhitelist) ButtonDefaults.buttonColors()
+          else ButtonDefaults.buttonColors(containerColor = CoralAlert),
+        modifier =
+          Modifier.testTag(
+            if (isWhitelist) "confirm_add_whitelist_button" else "confirm_add_blacklist_button"
+          ),
       ) {
-        Text("Blacklist")
+        Text(confirmLabel)
       }
     },
     dismissButton = {

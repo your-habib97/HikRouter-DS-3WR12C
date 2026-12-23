@@ -397,7 +397,53 @@ class RouterViewModel(
     viewModelScope.launch {
       _uiState.update { it.copy(isSaving = true) }
       try {
-        if (onlineMatch != null) {
+        val isWhitelistMode = _uiState.value.macFilter?.isWhitelistMode == true
+        if (isWhitelistMode) {
+          val currentNat = _uiState.value.nat ?: repository.fetchNat()
+          val cleanMac = alert.mac.trim()
+          val localMac = currentNat.localhost?.localhostMAC?.trim().orEmpty()
+          if (localMac.isNotBlank() && cleanMac.equals(localMac, ignoreCase = true)) {
+            _uiState.update { it.copy(isSaving = false, nat = currentNat) }
+            _snackbarEvents.tryEmit("Cannot block this admin/proxy device while in Whitelist mode.")
+            return@launch
+          }
+          val existingPass =
+            currentNat.macFilter?.macFilterList.orEmpty().filter { it.isWhitelist }
+          val wasPresent = existingPass.any { it.mac.trim().equals(cleanMac, ignoreCase = true) }
+          if (!wasPresent) {
+            preferences.updateIntruderAlertStatus(alert.mac, IntruderAlertStatus.BLOCKED)
+            IntruderNotificationHelper.cancelNotification(appContext, alert.notificationId)
+            _uiState.update { it.copy(isSaving = false, nat = currentNat) }
+            _snackbarEvents.tryEmit("${alert.displayName} is already blocked by Whitelist mode")
+            return@launch
+          }
+          val remainingPass =
+            existingPass.filterNot { it.mac.trim().equals(cleanMac, ignoreCase = true) }
+          if (remainingPass.isEmpty()) {
+            _uiState.update { it.copy(isSaving = false, nat = currentNat) }
+            _snackbarEvents.tryEmit("Cannot remove the last allowed device from Whitelist.")
+            return@launch
+          }
+          val res = repository.saveMacFilter(currentNat, "pass", remainingPass)
+          val latestNat = runCatching { repository.fetchNat() }.getOrNull() ?: currentNat
+          val latestQos = runCatching { repository.fetchQos() }.getOrNull()
+          _uiState.update {
+            it.copy(
+              isSaving = false,
+              nat = latestNat,
+              devices = latestQos?.onlineList ?: it.devices,
+              macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
+              apiLogs = repository.currentLogs(),
+            )
+          }
+          if (res.errCode == 0) {
+            preferences.updateIntruderAlertStatus(alert.mac, IntruderAlertStatus.BLOCKED)
+            IntruderNotificationHelper.cancelNotification(appContext, alert.notificationId)
+            _snackbarEvents.tryEmit("Removed ${alert.displayName} from Whitelist")
+          } else {
+            _snackbarEvents.tryEmit("Router returned code ${res.errCode}")
+          }
+        } else if (onlineMatch != null) {
           val snapshot = _uiState.value
           val res =
             repository.updateDeviceQos(
@@ -592,6 +638,7 @@ class RouterViewModel(
       _uiState.update { it.copy(isSaving = true) }
       try {
         val snapshot = _uiState.value
+        val effectiveAllow = if (snapshot.macFilter?.isWhitelistMode == true) true else allowAccess
         val res =
           repository.updateDeviceQos(
             currentDevices = snapshot.devices,
@@ -600,7 +647,7 @@ class RouterViewModel(
             remark = remark.trim(),
             downLimitKbps = downLimitKbps,
             upLimitKbps = upLimitKbps,
-            allowAccess = allowAccess,
+            allowAccess = effectiveAllow,
           )
         val qos = repository.fetchQos()
         _uiState.update {
@@ -614,7 +661,7 @@ class RouterViewModel(
         }
         val msg =
           if (res.errCode == 0) {
-            if (allowAccess) "Updated ${remark.ifBlank { device.displayName }}"
+            if (effectiveAllow) "Updated ${remark.ifBlank { device.displayName }}"
             else "Blacklisted ${remark.ifBlank { device.displayName }}"
           } else {
             "Router returned code ${res.errCode}"
@@ -672,6 +719,11 @@ class RouterViewModel(
       _uiState.update { it.copy(isSaving = true) }
       try {
         val currentNat = _uiState.value.nat ?: repository.fetchNat()
+        if (currentNat.macFilter?.isWhitelistMode == true) {
+          _uiState.update { it.copy(isSaving = false, nat = currentNat) }
+          _snackbarEvents.tryEmit("Router is in Whitelist mode. Switch to Blacklist first.")
+          return@launch
+        }
         val existingDenied =
           currentNat.macFilter
             ?.macFilterList
@@ -707,6 +759,146 @@ class RouterViewModel(
       } catch (e: Exception) {
         _uiState.update { it.copy(isSaving = false) }
         _snackbarEvents.tryEmit("Blacklist failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun addWhitelistMac(mac: String, remark: String) {
+    if (_uiState.value.isSaving) return
+    val upperMac = mac.trim().uppercase()
+    val cleanRemark = remark.trim()
+    if (upperMac.isBlank()) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val currentNat = _uiState.value.nat ?: repository.fetchNat()
+        val existingPass =
+          currentNat.macFilter?.macFilterList.orEmpty().filter { it.isWhitelist }
+        val alreadyExists = existingPass.any { it.mac.trim().equals(upperMac, ignoreCase = true) }
+        val updatedPass =
+          if (alreadyExists) {
+            existingPass.map { item ->
+              if (item.mac.trim().equals(upperMac, ignoreCase = true)) {
+                item.copy(remark = cleanRemark.ifBlank { item.remark })
+              } else {
+                item
+              }
+            }
+          } else {
+            existingPass +
+              MacFilterItemDto(
+                hostname = "",
+                remark = cleanRemark,
+                mac = upperMac,
+                filterMode = "pass",
+              )
+          }
+        val res = repository.saveMacFilter(currentNat, "pass", updatedPass)
+        val latestNat = runCatching { repository.fetchNat() }.getOrNull() ?: currentNat
+        val latestQos = runCatching { repository.fetchQos() }.getOrNull()
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            nat = latestNat,
+            devices = latestQos?.onlineList ?: it.devices,
+            macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Whitelisted ${cleanRemark.ifBlank { upperMac }}"
+          else "Router returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Whitelist failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun removeWhitelistMac(item: MacFilterItemDto) {
+    if (_uiState.value.isSaving) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val currentNat = _uiState.value.nat ?: repository.fetchNat()
+        val existingPass =
+          currentNat.macFilter?.macFilterList.orEmpty().filter { it.isWhitelist }
+        val remainingPass =
+          existingPass.filterNot { it.mac.trim().equals(item.mac.trim(), ignoreCase = true) }
+        if (remainingPass.isEmpty()) {
+          _uiState.update { it.copy(isSaving = false, nat = currentNat) }
+          _snackbarEvents.tryEmit("Cannot remove the last device from Whitelist. Switch to Blacklist first.")
+          return@launch
+        }
+        val res = repository.saveMacFilter(currentNat, "pass", remainingPass)
+        val latestNat = runCatching { repository.fetchNat() }.getOrNull() ?: currentNat
+        val latestQos = runCatching { repository.fetchQos() }.getOrNull()
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            nat = latestNat,
+            devices = latestQos?.onlineList ?: it.devices,
+            macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "Removed ${item.displayName} from Whitelist"
+          else "Router returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Remove failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun switchMacFilterMode(targetMode: String) {
+    if (_uiState.value.isSaving) return
+    val normalizedMode = if (targetMode.equals("pass", ignoreCase = true)) "pass" else "deny"
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val currentNat = _uiState.value.nat ?: repository.fetchNat()
+        val allItems = currentNat.macFilter?.macFilterList.orEmpty()
+        val targetItems =
+          if (normalizedMode == "pass") allItems.filter { it.isWhitelist }
+          else allItems.filter { !it.isWhitelist }
+        if (normalizedMode == "pass" && targetItems.isEmpty()) {
+          _uiState.update { it.copy(isSaving = false, nat = currentNat) }
+          _snackbarEvents.tryEmit("Add at least one device to the Whitelist before enabling Whitelist mode.")
+          return@launch
+        }
+        val res = repository.saveMacFilter(currentNat, normalizedMode, targetItems)
+        val latestNat = runCatching { repository.fetchNat() }.getOrNull() ?: currentNat
+        val latestQos = runCatching { repository.fetchQos() }.getOrNull()
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            nat = latestNat,
+            devices = latestQos?.onlineList ?: it.devices,
+            macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) {
+            if (normalizedMode == "pass") "Switched to Whitelist mode"
+            else "Switched to Blacklist mode"
+          } else {
+            "Router returned code ${res.errCode}"
+          }
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Mode switch failed: ${e.localizedMessage ?: "Error"}")
       }
     }
   }

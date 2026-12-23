@@ -350,6 +350,78 @@ class RouterAuthCryptoTest {
   }
 
   @Test
+  fun natPayloadCodecSupportsWhitelistWithLiteralUnknownAndModeSwitch() {
+    val currentNat =
+      NatResponse(
+        staticIPList =
+          listOf(
+            StaticIpBindingDto(
+              staticIP = "192.168.0.195",
+              staticMac = "e4:b5:03:09:0a:d3",
+              staticRemark = "Ma",
+            )
+          ),
+        macFilter =
+          MacFilterDto(
+            curFilterMode = "pass",
+            macFilterList =
+              listOf(
+                MacFilterItemDto(
+                  hostname = "Infinix-SMART-10",
+                  remark = "",
+                  mac = "2a:25:03:5a:4c:ab",
+                  filterMode = "deny",
+                ),
+                MacFilterItemDto(
+                  hostname = "Unknown",
+                  remark = "Habib 5G",
+                  mac = "96:94:db:17:58:61",
+                  filterMode = "pass",
+                ),
+                MacFilterItemDto(
+                  hostname = "realme-C25s",
+                  remark = "Ma",
+                  mac = "e4:b5:03:09:0a:d3",
+                  filterMode = "pass",
+                ),
+              ),
+          ),
+      )
+
+    val addedPass =
+      currentNat.macFilter!!.macFilterList.filter { it.isWhitelist } +
+        MacFilterItemDto(
+          hostname = "",
+          remark = "Test",
+          mac = "AA:BB:CC:DD:EE:11",
+          filterMode = "pass",
+        )
+
+    val whitelistPayload =
+      NatPayloadCodec.buildSetNatFormParams(
+        currentNat = currentNat,
+        overrideFilterMode = "pass",
+        updatedFilterItems = addedPass,
+      )
+
+    assertEquals("pass", whitelistPayload["filterMode"])
+    assertEquals(
+      "Unknown\tHabib 5G\t96:94:db:17:58:61\n" +
+        "realme-C25s\tMa\te4:b5:03:09:0a:d3\n" +
+        "\tTest\tAA:BB:CC:DD:EE:11\n",
+      whitelistPayload["macFilterList"],
+    )
+
+    val switchedToDeny =
+      NatPayloadCodec.buildSetNatFormParams(
+        currentNat = currentNat,
+        overrideFilterMode = "deny",
+      )
+    assertEquals("deny", switchedToDeny["filterMode"])
+    assertEquals("Infinix-SMART-10\t\t2a:25:03:5a:4c:ab\n", switchedToDeny["macFilterList"])
+  }
+
+  @Test
   fun throughputAnimationStyleCyclesAllFiveAndFallsBackSafely() {
     val all = ThroughputAnimationStyle.entries
     assertEquals(5, all.size)
