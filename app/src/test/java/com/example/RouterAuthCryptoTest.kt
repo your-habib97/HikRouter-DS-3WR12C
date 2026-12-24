@@ -533,7 +533,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v29",
+        appVersion = "v30",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -557,7 +557,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v29", decoded.appVersion)
+    assertEquals("v30", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 

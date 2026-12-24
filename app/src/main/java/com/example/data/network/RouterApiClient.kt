@@ -394,6 +394,9 @@ class RouterApiClient {
         requestPreview = reqPreview.take(800),
         responsePreview = body.take(1500),
       )
+      if (!response.isSuccessful) {
+        throw RouterHttpException(response.code, "Router returned HTTP ${response.code}")
+      }
       return body
     }
   }
@@ -440,6 +443,10 @@ class RouterApiClient {
     val parsedCode = errCodeMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
     if (parsedCode != null) {
       return RouterActionResponse(errCode = parsedCode)
+    }
+    val trimmed = raw.trim()
+    if (trimmed.startsWith("<") || trimmed.contains("not found", ignoreCase = true)) {
+      throw RouterHttpException(-1, "Unexpected router response")
     }
     return parseJson<RouterActionResponse>(raw) ?: RouterActionResponse(errCode = 0)
   }

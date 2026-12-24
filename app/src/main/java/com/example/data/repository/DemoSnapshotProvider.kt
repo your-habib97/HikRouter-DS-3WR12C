@@ -423,19 +423,23 @@ class DemoSnapshotProvider {
   fun updateWifiBasic(updated: WifiBasicCfgDto, updatedAdv: WifiAdvCfgDto) {
     wifiBasicCfg = updated
     wifiAdvCfg = updatedAdv
-    recordDemoLog("POST", "/goform/setwifi", "wifiSSID=${updated.wifiSSID}&wifiSSID_5G=${updated.wifiSSID_5G}")
+    recordDemoLog("POST", "/goform/setWifi", "wifiSSID=${updated.wifiSSID}&wifiSSID_5G=${updated.wifiSSID_5G}")
   }
 
   fun updateWifiGuest(updated: WifiGuestDto) {
     wifiGuest = updated
-    recordDemoLog("POST", "/goform/setwifi", "guestEn=${updated.guestEn}&guestSSID=${updated.guestSSID}")
+    recordDemoLog("POST", "/goform/setWifi", "guestEn=${updated.guestEn}&guestSSID=${updated.guestSSID}")
   }
 
   fun updateWifiHardware(power: WifiPowerDto, beamforming: WifiBeamformingDto, wps: WifiWpsDto) {
     wifiPower = power
     wifiBeamforming = beamforming
     wifiWps = wps
-    recordDemoLog("POST", "/goform/setwifi", "wifiPower=${power.wifiPower}&wifiBeaformingEn=${beamforming.wifiBeamformingEn}")
+    recordDemoLog(
+      "POST",
+      "/goform/setWifi",
+      "wifiPower=${power.wifiPower}&wifiBeaformingEn=${beamforming.wifiBeamformingEn}&wpsEn=${wps.wpsEn}",
+    )
   }
 
   fun updateWan(basic: WanBasicCfgDto, adv: WanAdvCfgDto) {
@@ -447,7 +451,7 @@ class DemoSnapshotProvider {
         statusWanDns1 = basic.wanDns1.ifEmpty { systemInfo.statusWanDns1 },
         statusWanDns2 = basic.wanDns2.ifEmpty { systemInfo.statusWanDns2 },
       )
-    recordDemoLog("POST", "/goform/setWizard", "wanType=${basic.wanType}&wanMTU=${adv.wanMTU}")
+    recordDemoLog("POST", "/goform/setWifiRelay", "wanType=${basic.wanType}")
   }
 
   fun updateLan(updated: LanCfgDto) {

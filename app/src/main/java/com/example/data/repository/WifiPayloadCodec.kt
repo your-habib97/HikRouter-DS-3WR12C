@@ -8,7 +8,7 @@ import com.example.data.model.WifiPowerDto
 import com.example.data.model.WifiWpsDto
 
 /**
- * Exact GoAhead /goform/setwifi serialization captured from Hikvision DS-3WR12C web UI:
+ * Exact GoAhead /goform/setWifi serialization captured from Hikvision DS-3WR12C web UI:
  *
  * module1=wifiBasicCfg -> module2=wifiGuest -> module3=wifiPower
  * -> module5=wifiAdvCfg -> module6=wifiBeamforming -> module7=wifiWPS

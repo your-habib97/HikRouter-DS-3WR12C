@@ -952,6 +952,7 @@ class RouterViewModel(
       try {
         val currentWifi = _uiState.value.wifi ?: repository.fetchWifi()
         val res = repository.saveWifiSettings(currentWifi, basic, adv)
+        delay(900)
         val latest = repository.fetchWifi()
         val latestStatus = repository.fetchStatus()
         _uiState.update {
@@ -1036,6 +1037,7 @@ class RouterViewModel(
       try {
         val currentWifi = _uiState.value.wifi ?: repository.fetchWifi()
         val res = repository.saveWifiHardware(currentWifi, power, beamforming, wps)
+        delay(900)
         val latest = repository.fetchWifi()
         _uiState.update {
           it.copy(isSaving = false, wifi = latest, apiLogs = repository.currentLogs())

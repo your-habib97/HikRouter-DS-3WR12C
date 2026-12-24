@@ -149,7 +149,7 @@ class RouterRepository(private val apiClient: RouterApiClient) {
         beamforming = currentWifi?.wifiBeamforming ?: WifiBeamformingDto(),
         wps = currentWifi?.wifiWPS ?: WifiWpsDto(),
       )
-    return apiClient.postForm("/goform/setwifi", params)
+    return apiClient.postForm("/goform/setWifi", params)
   }
 
   suspend fun saveGuestWifi(
@@ -169,7 +169,7 @@ class RouterRepository(private val apiClient: RouterApiClient) {
         beamforming = currentWifi?.wifiBeamforming ?: WifiBeamformingDto(),
         wps = currentWifi?.wifiWPS ?: WifiWpsDto(),
       )
-    return apiClient.postForm("/goform/setwifi", params)
+    return apiClient.postForm("/goform/setWifi", params)
   }
 
   suspend fun toggleLedStatus(enable: Boolean, wifiTimeEn: String = "false"): RouterActionResponse {
@@ -206,7 +206,7 @@ class RouterRepository(private val apiClient: RouterApiClient) {
         beamforming = beamforming,
         wps = wps,
       )
-    return apiClient.postForm("/goform/setwifi", params)
+    return apiClient.postForm("/goform/setWifi", params)
   }
 
   suspend fun restoreWifiFull(
@@ -234,7 +234,7 @@ class RouterRepository(private val apiClient: RouterApiClient) {
         beamforming = beamforming,
         wps = wps,
       )
-    return apiClient.postForm("/goform/setwifi", params)
+    return apiClient.postForm("/goform/setWifi", params)
   }
 
   suspend fun triggerWpsPbc(): RouterActionResponse {
