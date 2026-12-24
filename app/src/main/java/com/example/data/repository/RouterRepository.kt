@@ -209,6 +209,34 @@ class RouterRepository(private val apiClient: RouterApiClient) {
     return apiClient.postForm("/goform/setwifi", params)
   }
 
+  suspend fun restoreWifiFull(
+    currentWifi: WifiResponse?,
+    backupWifi: WifiBackupSection,
+  ): RouterActionResponse {
+    val basic = backupWifi.basic ?: currentWifi?.wifiBasicCfg ?: WifiBasicCfgDto()
+    val guest = backupWifi.guest ?: currentWifi?.wifiGuest ?: WifiGuestDto()
+    val power = backupWifi.power ?: currentWifi?.wifiPower ?: WifiPowerDto()
+    val adv = backupWifi.adv ?: currentWifi?.wifiAdvCfg ?: WifiAdvCfgDto()
+    val beamforming = backupWifi.beamforming ?: currentWifi?.wifiBeamforming ?: WifiBeamformingDto()
+    val wps = backupWifi.wps ?: currentWifi?.wifiWPS ?: WifiWpsDto()
+    if (_isDemoMode.value) {
+      demoProvider.updateWifiBasic(basic, adv)
+      demoProvider.updateWifiGuest(guest)
+      demoProvider.updateWifiHardware(power, beamforming, wps)
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      WifiPayloadCodec.buildSetWifiFormParams(
+        basic = basic,
+        guest = guest,
+        power = power,
+        adv = adv,
+        beamforming = beamforming,
+        wps = wps,
+      )
+    return apiClient.postForm("/goform/setwifi", params)
+  }
+
   suspend fun triggerWpsPbc(): RouterActionResponse {
     if (_isDemoMode.value) {
       demoProvider.recordDemoLog("POST", "/goform/setWifiWps", "action=pbc")
@@ -344,6 +372,41 @@ class RouterRepository(private val apiClient: RouterApiClient) {
     currentNat: NatResponse?,
     blacklistItems: List<com.example.data.model.MacFilterItemDto>,
   ): RouterActionResponse = saveMacFilter(currentNat, "deny", blacklistItems)
+
+  suspend fun restoreNatConfig(
+    currentNat: NatResponse?,
+    backupNat: NatBackupSection,
+  ): RouterActionResponse {
+    val mergedNat =
+      (currentNat ?: NatResponse()).copy(
+        IPTV = backupNat.iptv ?: currentNat?.IPTV,
+        ddns = backupNat.ddns ?: currentNat?.ddns,
+        dmz = backupNat.dmz ?: currentNat?.dmz,
+        upnp = backupNat.upnp ?: currentNat?.upnp,
+        ping = backupNat.ping ?: currentNat?.ping,
+      )
+    val filterMode =
+      backupNat.macFilter?.curFilterMode
+        ?: currentNat?.macFilter?.curFilterMode
+        ?: "deny"
+    val normalizedMode = if (filterMode.equals("pass", ignoreCase = true)) "pass" else "deny"
+    val filterItems = backupNat.macFilter?.macFilterList ?: currentNat?.macFilter?.macFilterList
+    if (_isDemoMode.value) {
+      demoProvider.updateStaticIpList(backupNat.staticIPList)
+      if (filterItems != null) {
+        demoProvider.updateMacFilterFromNat(normalizedMode, filterItems)
+      }
+      return RouterActionResponse(errCode = 0)
+    }
+    val params =
+      NatPayloadCodec.buildSetNatFormParams(
+        currentNat = mergedNat,
+        updatedStaticList = backupNat.staticIPList,
+        overrideFilterMode = normalizedMode,
+        updatedFilterItems = filterItems,
+      )
+    return apiClient.postForm("/goform/setNAT", params)
+  }
 
   suspend fun rebootRouter(): RouterActionResponse {
     if (_isDemoMode.value) {

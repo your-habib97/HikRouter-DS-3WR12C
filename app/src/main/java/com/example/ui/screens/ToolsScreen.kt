@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,13 +24,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
@@ -64,6 +68,8 @@ import com.example.BuildConfig
 import com.example.data.model.IntruderAlertRecord
 import com.example.data.model.IntruderAlertStatus
 import com.example.data.repository.IntruderMonitorState
+import com.example.data.repository.RestoreBackupSummary
+import com.example.data.repository.RouterConfigBackupCodec
 import com.example.monitor.IntruderNotificationHelper
 import com.example.ui.RouterUiState
 import com.example.ui.components.TelemetryKeyValueRow
@@ -92,11 +98,33 @@ fun ToolsScreen(
   onPollingIntervalChange: (Int) -> Unit,
   onChangePassword: (oldPwd: String, newPwd: String) -> Unit,
   onEditSavedCredentials: () -> Unit,
+  onExportConfig: (Uri) -> Unit,
+  onImportConfig: (Uri) -> Unit,
+  onConfirmRestoreBackup: () -> Unit,
+  onDismissRestorePreview: () -> Unit,
 ) {
   val context = LocalContext.current
   val status = uiState.status
   val sysTools = uiState.sysTools
   var showPasswordDialog by remember { mutableStateOf(false) }
+
+  val exportCfgLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+      if (uri != null) {
+        onExportConfig(uri)
+      }
+    }
+
+  val importCfgLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+      if (uri != null) {
+        onImportConfig(uri)
+      }
+    }
 
   val notificationPermissionLauncher =
     rememberLauncherForActivityResult(
@@ -116,6 +144,14 @@ fun ToolsScreen(
         onChangePassword(oldPwd, newPwd)
         showPasswordDialog = false
       },
+    )
+  }
+
+  uiState.pendingRestoreSummary?.let { summary ->
+    RestoreBackupConfirmDialog(
+      summary = summary,
+      onDismiss = onDismissRestorePreview,
+      onConfirm = onConfirmRestoreBackup,
     )
   }
 
@@ -420,6 +456,92 @@ fun ToolsScreen(
       }
     }
 
+    // Config Backup & Restore (.cfg) Card
+    item {
+      Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+        modifier = Modifier.testTag("config_backup_card"),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Filled.Backup,
+              contentDescription = "Configuration backup",
+              tint = CyanTelemetry,
+            )
+            Spacer(Modifier.width(8.dp))
+            Column {
+              Text("Config Backup (.cfg)", style = MaterialTheme.typography.titleMedium)
+              Text(
+                text = "Export or restore Wi-Fi, WAN, LAN, MAC filter & icons",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+
+          Text(
+            text =
+              "Saves a portable .cfg snapshot on your device without needing storage permissions. " +
+                "Router admin login password is never included.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Button(
+              onClick = {
+                exportCfgLauncher.launch(RouterConfigBackupCodec.defaultFileName())
+              },
+              enabled = !uiState.isExportingConfig && !uiState.isRestoringConfig,
+              modifier = Modifier.weight(1f).height(48.dp).testTag("export_cfg_button"),
+            ) {
+              if (uiState.isExportingConfig) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(16.dp),
+                  strokeWidth = 2.dp,
+                  color = MaterialTheme.colorScheme.onPrimary,
+                )
+              } else {
+                Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+              }
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text = if (uiState.isExportingConfig) "Exporting..." else "Export .cfg",
+                maxLines = 1,
+                softWrap = false,
+              )
+            }
+
+            OutlinedButton(
+              onClick = {
+                importCfgLauncher.launch(arrayOf("application/octet-stream", "application/json", "text/plain", "*/*"))
+              },
+              enabled = !uiState.isExportingConfig && !uiState.isRestoringConfig,
+              modifier = Modifier.weight(1f).height(48.dp).testTag("restore_cfg_button"),
+            ) {
+              if (uiState.isRestoringConfig) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+              } else {
+                Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(17.dp))
+              }
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text = if (uiState.isRestoringConfig) "Restoring..." else "Restore .cfg",
+                maxLines = 1,
+                softWrap = false,
+              )
+            }
+          }
+        }
+      }
+    }
+
     // Router Admin & App Polling Settings Card
     item {
       Surface(
@@ -613,6 +735,67 @@ private fun ChangeRouterPasswordDialog(
     },
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("Cancel") }
+    },
+  )
+}
+
+@Composable
+private fun RestoreBackupConfirmDialog(
+  summary: RestoreBackupSummary,
+  onDismiss: () -> Unit,
+  onConfirm: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Restore Backup (.cfg)?") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+          text = "Review the settings contained in this backup before applying them to your router:",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        TelemetryKeyValueRow("Router", summary.routerLabel)
+        TelemetryKeyValueRow("Firmware", summary.firmwareLabel)
+        TelemetryKeyValueRow("Exported", summary.exportedAt)
+        TelemetryKeyValueRow("Wi-Fi", summary.wifiSsidSummary)
+        TelemetryKeyValueRow("WAN / LAN", "${summary.wanTypeLabel} / ${summary.lanSubnetLabel}")
+        TelemetryKeyValueRow("MAC Filter", summary.macFilterSummary)
+        TelemetryKeyValueRow("Static IPs", summary.staticBindingCount.toString())
+        if (summary.customIconCount > 0) {
+          TelemetryKeyValueRow("Custom Icons", summary.customIconCount.toString())
+        }
+        if (summary.includesLocalhostWarning) {
+          Spacer(Modifier.height(4.dp))
+          Text(
+            text =
+              "Warning: Backup uses Whitelist mode and may not include your current admin device MAC. " +
+                "Restoring could disconnect this device from Wi-Fi.",
+            style = MaterialTheme.typography.bodySmall,
+            color = CoralAlert,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = onConfirm,
+        colors =
+          if (summary.includesLocalhostWarning) ButtonDefaults.buttonColors(containerColor = CoralAlert)
+          else ButtonDefaults.buttonColors(),
+        modifier = Modifier.height(48.dp).testTag("confirm_restore_cfg_button"),
+      ) {
+        Text("Restore Settings")
+      }
+    },
+    dismissButton = {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.height(48.dp).testTag("cancel_restore_cfg_button"),
+      ) {
+        Text("Cancel")
+      }
     },
   )
 }

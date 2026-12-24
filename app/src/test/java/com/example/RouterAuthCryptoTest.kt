@@ -25,6 +25,7 @@ import com.example.data.prefs.DeviceIconType
 import com.example.data.prefs.ThroughputAnimationStyle
 import com.example.data.repository.NatPayloadCodec
 import com.example.data.repository.OnlineQosPayloadCodec
+import com.example.data.repository.RouterConfigBackupCodec
 import com.example.data.repository.SysToolsPayloadCodec
 import com.example.data.repository.WifiPayloadCodec
 import com.example.util.RouterFormatters
@@ -515,5 +516,46 @@ class RouterAuthCryptoTest {
     val trimmed = trimExtremeSamples(listOf(1.0, 20.0, 22.0, 24.0, 250.0))
     assertEquals(listOf(20.0, 22.0, 24.0), trimmed)
     assertEquals(22.0, trimmed.average(), 0.001)
+  }
+
+  @Test
+  fun routerConfigBackupCodecRoundTripAndValidation() {
+    val backup =
+      RouterConfigBackupCodec.buildBackup(
+        appVersion = "v25",
+        gatewayUrl = "http://192.168.0.1",
+        status = null,
+        wifi = null,
+        wan = null,
+        nat =
+          NatResponse(
+            staticIPList =
+              listOf(StaticIpBindingDto("192.168.0.195", "e4:b5:03:09:0a:d3", "Ma")),
+            macFilter =
+              MacFilterDto(
+                curFilterMode = "pass",
+                macFilterList =
+                  listOf(MacFilterItemDto("realme-C25s", "Ma", "e4:b5:03:09:0a:d3", "pass")),
+              ),
+          ),
+        sysTools = null,
+        powerSave = null,
+        deviceIcons = mapOf("E4:B5:03:09:0A:D3" to DeviceIconType.PHONE),
+      )
+
+    val encoded = RouterConfigBackupCodec.encode(backup)
+    assertTrue(encoded.contains("hikrouter-cfg"))
+    val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
+    assertEquals("v25", decoded.appVersion)
+    assertEquals(1, decoded.nat?.staticIPList?.size)
+    assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
+
+    val summary = RouterConfigBackupCodec.summarize(decoded, currentLocalhostMac = "AA:BB:CC:DD:EE:FF")
+    assertTrue(summary.includesLocalhostWarning)
+    assertEquals("Whitelist (1)", summary.macFilterSummary)
+    assertEquals(1, summary.customIconCount)
+
+    assertTrue(RouterConfigBackupCodec.decode("").isFailure)
+    assertTrue(RouterConfigBackupCodec.decode("{\"format\":\"other\",\"schemaVersion\":1}").isFailure)
   }
 }

@@ -286,6 +286,10 @@ fun HikRouterApp(
                       onPollingIntervalChange = viewModel::updatePollingInterval,
                       onChangePassword = viewModel::changeAdminPassword,
                       onEditSavedCredentials = viewModel::openManualPasswordSetup,
+                      onExportConfig = viewModel::exportConfigToUri,
+                      onImportConfig = viewModel::prepareRestoreFromUri,
+                      onConfirmRestoreBackup = viewModel::confirmRestoreBackup,
+                      onDismissRestorePreview = viewModel::dismissRestorePreview,
                     )
                   }
                 }

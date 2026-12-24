@@ -348,6 +348,17 @@ class RouterPreferences(private val context: Context) {
     }
   }
 
+  suspend fun replaceDeviceIcons(icons: Map<String, DeviceIconType>) {
+    val sanitized =
+      icons
+        .filter { (mac, icon) -> mac.isNotBlank() && icon != DeviceIconType.AUTO }
+        .entries
+        .associate { (mac, icon) -> mac.trim().lowercase() to icon.storageKey }
+    context.routerDataStore.edit { prefs ->
+      prefs[Keys.DEVICE_ICONS_JSON] = stringMapAdapter.toJson(sanitized)
+    }
+  }
+
   private fun parseSeenDevices(rawJson: String): List<SeenDeviceRecord> {
     if (rawJson.isBlank()) return emptyList()
     return runCatching { seenListAdapter.fromJson(rawJson).orEmpty() }.getOrDefault(emptyList())

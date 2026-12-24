@@ -1,9 +1,11 @@
 package com.example.ui
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.model.ApiLogEntry
 import com.example.data.model.IntruderAlertRecord
 import com.example.data.model.IntruderAlertStatus
@@ -36,12 +38,17 @@ import com.example.data.prefs.DeviceIconType
 import com.example.data.prefs.RouterPreferences
 import com.example.data.prefs.RouterUserPrefs
 import com.example.data.repository.IntruderMonitorRuntime
+import com.example.data.repository.RestoreBackupSummary
+import com.example.data.repository.RouterConfigBackup
+import com.example.data.repository.RouterConfigBackupCodec
 import com.example.data.repository.RouterRepository
 import com.example.data.repository.RouterSessionHolder
 import com.example.monitor.IntruderDetector
 import com.example.monitor.IntruderMonitorService
 import com.example.monitor.IntruderNotificationHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,6 +103,10 @@ data class RouterUiState(
   val isLedEnabled: Boolean = true,
   val isLedToggling: Boolean = false,
   val isCheckingFirmware: Boolean = false,
+  val isExportingConfig: Boolean = false,
+  val isRestoringConfig: Boolean = false,
+  val pendingRestoreBackup: RouterConfigBackup? = null,
+  val pendingRestoreSummary: RestoreBackupSummary? = null,
   val apiLogs: List<ApiLogEntry> = emptyList(),
 )
 
@@ -1472,6 +1483,218 @@ class RouterViewModel(
         seenDevices = it.seenDevices,
         loginError = "Enter admin password to connect.",
       )
+    }
+  }
+
+  fun exportConfigToUri(uri: Uri) {
+    if (_uiState.value.isExportingConfig) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isExportingConfig = true) }
+      try {
+        val current = _uiState.value
+        val status = runCatching { repository.fetchStatus() }.getOrNull() ?: current.status
+        val wifi = runCatching { repository.fetchWifi() }.getOrNull() ?: current.wifi
+        val wan = runCatching { repository.fetchWan() }.getOrNull() ?: current.wan
+        val nat = runCatching { repository.fetchNat() }.getOrNull() ?: current.nat
+        val sysTools = runCatching { repository.fetchSysTools() }.getOrNull() ?: current.sysTools
+        val powerSave = runCatching { repository.fetchPowerSave() }.getOrNull()
+
+        val backup =
+          RouterConfigBackupCodec.buildBackup(
+            appVersion = BuildConfig.VERSION_NAME,
+            gatewayUrl = current.userPrefs.gatewayUrl.ifBlank { repository.getGatewayUrl() },
+            status = status,
+            wifi = wifi,
+            wan = wan,
+            nat = nat,
+            sysTools = sysTools,
+            powerSave = powerSave,
+            deviceIcons = current.deviceIcons,
+          )
+        val encoded = RouterConfigBackupCodec.encode(backup)
+
+        withContext(Dispatchers.IO) {
+          appContext.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+            out.write(encoded.toByteArray(Charsets.UTF_8))
+            out.flush()
+          } ?: throw IllegalStateException("Could not open selected destination file.")
+        }
+
+        _uiState.update {
+          it.copy(
+            isExportingConfig = false,
+            status = status,
+            wifi = wifi,
+            wan = wan,
+            nat = nat,
+            sysTools = sysTools,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit("Router configuration exported as .cfg backup")
+      } catch (_: SessionExpiredException) {
+        _uiState.update { it.copy(isExportingConfig = false) }
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isExportingConfig = false) }
+        _snackbarEvents.tryEmit("Export failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun prepareRestoreFromUri(uri: Uri) {
+    if (_uiState.value.isRestoringConfig) return
+    viewModelScope.launch {
+      try {
+        val raw =
+          withContext(Dispatchers.IO) {
+            appContext.contentResolver.openInputStream(uri)?.use { stream ->
+              val buffer = java.io.ByteArrayOutputStream()
+              val chunk = ByteArray(8 * 1024)
+              var total = 0
+              while (true) {
+                val read = stream.read(chunk)
+                if (read <= 0) break
+                total += read
+                if (total > RouterConfigBackupCodec.MAX_BACKUP_BYTES) {
+                  throw IllegalArgumentException("The selected .cfg file is too large.")
+                }
+                buffer.write(chunk, 0, read)
+              }
+              buffer.toString(Charsets.UTF_8.name())
+            } ?: throw IllegalStateException("Could not read selected .cfg file.")
+          }
+
+        val parsed =
+          RouterConfigBackupCodec.decode(raw).getOrElse { err ->
+            _snackbarEvents.tryEmit(err.message ?: "Invalid .cfg backup file.")
+            return@launch
+          }
+        val localhostMac = _uiState.value.nat?.localhost?.localhostMAC.orEmpty()
+        val summary = RouterConfigBackupCodec.summarize(parsed, localhostMac)
+        _uiState.update {
+          it.copy(
+            pendingRestoreBackup = parsed,
+            pendingRestoreSummary = summary,
+          )
+        }
+      } catch (e: Exception) {
+        _snackbarEvents.tryEmit("Could not open backup: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun dismissRestorePreview() {
+    _uiState.update {
+      it.copy(
+        pendingRestoreBackup = null,
+        pendingRestoreSummary = null,
+      )
+    }
+  }
+
+  fun confirmRestoreBackup() {
+    val backup = _uiState.value.pendingRestoreBackup ?: return
+    if (_uiState.value.isRestoringConfig) return
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+          isRestoringConfig = true,
+          pendingRestoreBackup = null,
+          pendingRestoreSummary = null,
+        )
+      }
+      var restoredCount = 0
+      val failedSections = mutableListOf<String>()
+      try {
+        val current = _uiState.value
+        val currentWifi = runCatching { repository.fetchWifi() }.getOrNull() ?: current.wifi
+        val currentWan = runCatching { repository.fetchWan() }.getOrNull() ?: current.wan
+        val currentNat = runCatching { repository.fetchNat() }.getOrNull() ?: current.nat
+        val currentTools = runCatching { repository.fetchSysTools() }.getOrNull() ?: current.sysTools
+
+        backup.wifi?.let { wifiSection ->
+          runCatching { repository.restoreWifiFull(currentWifi, wifiSection) }
+            .onSuccess { restoredCount++ }
+            .onFailure {
+              if (it is SessionExpiredException) throw it
+              failedSections.add("Wi-Fi")
+            }
+        }
+
+        if (backup.lan != null || backup.system?.sysTimeZone != null || backup.system?.autoMaintenanceEn != null) {
+          val lanToApply = backup.lan ?: currentWan?.lanCfg ?: LanCfgDto()
+          val wanAdvToKeep = backup.wan?.adv ?: currentWan?.wanAdvCfg ?: WanAdvCfgDto()
+          val tzToApply =
+            backup.system?.sysTimeZone
+              ?: currentTools?.sysTime?.sysTimeZone
+              ?: current.status?.sysTime?.sysTimeZone
+              ?: "51"
+          val autoMaintToApply =
+            backup.system?.autoMaintenanceEn
+              ?: currentTools?.softWare?.autoMaintenanceEn?.equals("true", ignoreCase = true)
+              ?: true
+          runCatching { repository.saveLanConfig(lanToApply, wanAdvToKeep, tzToApply, autoMaintToApply) }
+            .onSuccess { restoredCount++ }
+            .onFailure {
+              if (it is SessionExpiredException) throw it
+              failedSections.add("LAN/System")
+            }
+        }
+
+        backup.nat?.let { natSection ->
+          runCatching { repository.restoreNatConfig(currentNat, natSection) }
+            .onSuccess { restoredCount++ }
+            .onFailure {
+              if (it is SessionExpiredException) throw it
+              failedSections.add("NAT/MAC Filter")
+            }
+        }
+
+        backup.system?.ledEnabled?.let { ledOn ->
+          runCatching { repository.toggleLedStatus(ledOn, backup.system.wifiTimeEn ?: "false") }
+            .onSuccess { restoredCount++ }
+            .onFailure {
+              if (it is SessionExpiredException) throw it
+              failedSections.add("LED")
+            }
+        }
+
+        backup.wan?.let { wanSection ->
+          val basic = wanSection.basic ?: currentWan?.wanBasicCfg
+          val adv = wanSection.adv ?: currentWan?.wanAdvCfg ?: WanAdvCfgDto()
+          if (basic != null) {
+            runCatching { repository.saveWanConfig(basic, adv) }
+              .onSuccess { restoredCount++ }
+              .onFailure {
+                if (it is SessionExpiredException) throw it
+                failedSections.add("WAN")
+              }
+          }
+        }
+
+        if (backup.deviceIcons.isNotEmpty()) {
+          val decodedIcons = RouterConfigBackupCodec.decodeDeviceIcons(backup.deviceIcons)
+          preferences.replaceDeviceIcons(decodedIcons)
+          restoredCount++
+        }
+
+        refreshAllData()
+        _uiState.update { it.copy(isRestoringConfig = false, apiLogs = repository.currentLogs()) }
+        val message =
+          if (failedSections.isEmpty()) {
+            "Restored $restoredCount sections from .cfg backup"
+          } else {
+            "Restored $restoredCount sections (${failedSections.joinToString()} failed)"
+          }
+        _snackbarEvents.tryEmit(message)
+      } catch (_: SessionExpiredException) {
+        _uiState.update { it.copy(isRestoringConfig = false) }
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isRestoringConfig = false) }
+        _snackbarEvents.tryEmit("Restore failed: ${e.localizedMessage ?: "Error"}")
+      }
     }
   }
 }

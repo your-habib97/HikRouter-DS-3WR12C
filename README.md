@@ -1,4 +1,4 @@
-# HikRouter (`v24`)
+# HikRouter (`v25`)
 
 Native Android (Kotlin + Jetpack Compose + Material 3) router management app for the **Hikvision DS-3WR12C** (`192.168.0.1`), built to give full mobile control without needing Desktop Mode in a browser.
 
@@ -10,8 +10,8 @@ Includes a companion **Manifest V3 Auto-Login Browser Extension** (`browser-exte
 
 Download the latest APK and browser extension directly from the **[Releases](../../releases)** page:
 
-- **Android App:** `HikRouter-v24-debug.apk`
-- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v24.zip`
+- **Android App:** `HikRouter-v25-debug.apk`
+- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v25.zip`
 
 > **No Hikvision router on hand?** Install the APK and tap **Preview UI (Demo Snapshot)** on the login screen to explore all 5 tabs, live throughput charts, speed test simulation, and device management with built-in demo data.
 
@@ -56,6 +56,7 @@ Download the latest APK and browser extension directly from the **[Releases](../
   - **IP & MAC Binding** (`staticIPList`) to reserve fixed LAN IPs with one-tap connected device quick-fill.
 - **Tools & Intruder Watch**
   - Optional foreground **Intruder Watch** (toggled OFF by default, `30s`/`45s`/`60s` check interval, safe over local Wi-Fi or Tailscale VPN) that alerts on newly seen MAC addresses with direct **Trust** and **Block** notification actions.
+  - **Config Backup & Restore (`.cfg`)** to export and restore Wi-Fi, WAN, LAN, MAC filter rules, static IP bindings, LED state, and custom device icons using Android's zero-permission document picker.
   - Dedicated **Auto Maintenance** control card, read-only **Firmware & System Info** update check, **Router Clock & Time Zone**, admin password change, and polling interval settings.
 - **Mises / Chromium Auto-Login Extension**
   - Locally stores your router password, automatically signs in at `http://192.168.0.1/`, handles slow loads or multi-tab errors gracefully without wiping saved settings, and includes a manual **Login / Retry** popup button.
@@ -64,9 +65,9 @@ Download the latest APK and browser extension directly from the **[Releases](../
 
 ## Browser Extension Installation (Mises Browser)
 
-1. Download `hikrouter-auto-login-v24.zip` from **[Releases](../../releases)**.
+1. Download `hikrouter-auto-login-v25.zip` from **[Releases](../../releases)**.
 2. Open **Mises Browser** -> **Menu** -> **Extensions**.
-3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v24.zip`.
+3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v25.zip`.
 4. Open **HikRouter Auto Login** from Extensions, enter your router admin password once, and tap **Save Password**.
 
 ---
