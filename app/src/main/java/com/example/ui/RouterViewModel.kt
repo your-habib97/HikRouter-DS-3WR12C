@@ -38,6 +38,7 @@ import com.example.data.prefs.DeviceIconType
 import com.example.data.prefs.RouterPreferences
 import com.example.data.prefs.RouterUserPrefs
 import com.example.data.repository.IntruderMonitorRuntime
+import com.example.data.repository.PendingNativeCfgRestore
 import com.example.data.repository.RestoreBackupSummary
 import com.example.data.repository.RouterConfigBackup
 import com.example.data.repository.RouterConfigBackupCodec
@@ -107,6 +108,7 @@ data class RouterUiState(
   val isRestoringConfig: Boolean = false,
   val pendingRestoreBackup: RouterConfigBackup? = null,
   val pendingRestoreSummary: RestoreBackupSummary? = null,
+  val pendingNativeRestore: PendingNativeCfgRestore? = null,
   val apiLogs: List<ApiLogEntry> = emptyList(),
 )
 
@@ -1073,11 +1075,11 @@ class RouterViewModel(
     }
   }
 
-  fun saveWanSettings(basic: WanBasicCfgDto, adv: WanAdvCfgDto) {
+  fun saveWanSettings(basic: WanBasicCfgDto) {
     viewModelScope.launch {
       _uiState.update { it.copy(isSaving = true) }
       try {
-        val res = repository.saveWanConfig(basic, adv)
+        val res = repository.saveWanConfig(basic)
         val latestWan = repository.fetchWan()
         val latestStatus = repository.fetchStatus()
         _uiState.update {
@@ -1089,7 +1091,7 @@ class RouterViewModel(
           )
         }
         _snackbarEvents.tryEmit(
-          if (res.errCode == 0) "Internet WAN settings applied"
+          if (res.errCode == 0) "WAN connection applied"
           else "Router returned code ${res.errCode}"
         )
       } catch (_: SessionExpiredException) {
@@ -1097,6 +1099,41 @@ class RouterViewModel(
       } catch (e: Exception) {
         _uiState.update { it.copy(isSaving = false) }
         _snackbarEvents.tryEmit("Failed to apply WAN config: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun saveWanAdvancedSettings(adv: WanAdvCfgDto) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSaving = true) }
+      try {
+        val current = _uiState.value
+        val lan = current.wan?.lanCfg ?: LanCfgDto()
+        val tz = current.sysTools?.sysTime?.sysTimeZone ?: current.status?.sysTime?.sysTimeZone ?: "51"
+        val autoMaint =
+          current.sysTools?.softWare?.autoMaintenanceEn?.equals("true", ignoreCase = true) ?: true
+        val res = repository.saveWanAdvancedConfig(adv, lan, tz, autoMaint)
+        val latestWan = repository.fetchWan()
+        val latestStatus = repository.fetchStatus()
+        val latestTools = runCatching { repository.fetchSysTools() }.getOrNull() ?: current.sysTools
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            wan = latestWan,
+            status = latestStatus,
+            sysTools = latestTools,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+        _snackbarEvents.tryEmit(
+          if (res.errCode == 0) "WAN parameters saved"
+          else "Router returned code ${res.errCode}"
+        )
+      } catch (_: SessionExpiredException) {
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isSaving = false) }
+        _snackbarEvents.tryEmit("Failed to save WAN parameters: ${e.localizedMessage ?: "Error"}")
       }
     }
   }
@@ -1277,22 +1314,35 @@ class RouterViewModel(
       _uiState.update { it.copy(isSaving = true) }
       try {
         repository.rebootRouter()
-        pollingJob?.cancel()
-        _uiState.update { it.copy(isSaving = false, rebootCountdownSec = 35) }
-        for (sec in 35 downTo 1) {
-          delay(1000L)
-          _uiState.update { it.copy(rebootCountdownSec = sec - 1) }
-        }
-        _uiState.update { it.copy(rebootCountdownSec = null) }
-        if (!_uiState.value.isDemoMode) {
-          attemptSilentReauthOrAskPassword()
-        } else {
-          _snackbarEvents.tryEmit("Demo router reboot finished")
-        }
+        runRebootCountdownAndReconnect(seconds = 35, demoMessage = "Demo router reboot finished")
       } catch (e: Exception) {
         _uiState.update { it.copy(isSaving = false, rebootCountdownSec = null) }
         _snackbarEvents.tryEmit("Reboot command error: ${e.localizedMessage ?: "Error"}")
       }
+    }
+  }
+
+  private suspend fun runRebootCountdownAndReconnect(
+    seconds: Int,
+    demoMessage: String,
+  ) {
+    pollingJob?.cancel()
+    _uiState.update {
+      it.copy(
+        isSaving = false,
+        isRestoringConfig = false,
+        rebootCountdownSec = seconds,
+      )
+    }
+    for (sec in seconds downTo 1) {
+      delay(1000L)
+      _uiState.update { it.copy(rebootCountdownSec = sec - 1) }
+    }
+    _uiState.update { it.copy(rebootCountdownSec = null) }
+    if (!_uiState.value.isDemoMode) {
+      attemptSilentReauthOrAskPassword()
+    } else {
+      _snackbarEvents.tryEmit(demoMessage)
     }
   }
 
@@ -1492,30 +1542,33 @@ class RouterViewModel(
       _uiState.update { it.copy(isExportingConfig = true) }
       try {
         val current = _uiState.value
-        val status = runCatching { repository.fetchStatus() }.getOrNull() ?: current.status
-        val wifi = runCatching { repository.fetchWifi() }.getOrNull() ?: current.wifi
-        val wan = runCatching { repository.fetchWan() }.getOrNull() ?: current.wan
-        val nat = runCatching { repository.fetchNat() }.getOrNull() ?: current.nat
-        val sysTools = runCatching { repository.fetchSysTools() }.getOrNull() ?: current.sysTools
-        val powerSave = runCatching { repository.fetchPowerSave() }.getOrNull()
-
-        val backup =
-          RouterConfigBackupCodec.buildBackup(
-            appVersion = BuildConfig.VERSION_NAME,
-            gatewayUrl = current.userPrefs.gatewayUrl.ifBlank { repository.getGatewayUrl() },
-            status = status,
-            wifi = wifi,
-            wan = wan,
-            nat = nat,
-            sysTools = sysTools,
-            powerSave = powerSave,
-            deviceIcons = current.deviceIcons,
-          )
-        val encoded = RouterConfigBackupCodec.encode(backup)
+        val outBytes: ByteArray
+        val successMsg: String
+        if (!current.isDemoMode) {
+          // Download 100% firmware-native RouterCfm.cfg directly from the Hikvision DS-3WR12C
+          outBytes = repository.downloadRouterCfg()
+          val kb = String.format(java.util.Locale.US, "%.1f KB", outBytes.size / 1024.0)
+          successMsg = "Native router backup saved ($kb)"
+        } else {
+          val backup =
+            RouterConfigBackupCodec.buildBackup(
+              appVersion = BuildConfig.VERSION_NAME,
+              gatewayUrl = current.userPrefs.gatewayUrl.ifBlank { repository.getGatewayUrl() },
+              status = current.status,
+              wifi = current.wifi,
+              wan = current.wan,
+              nat = current.nat,
+              sysTools = current.sysTools,
+              powerSave = null,
+              deviceIcons = current.deviceIcons,
+            )
+          outBytes = RouterConfigBackupCodec.encode(backup).toByteArray(Charsets.UTF_8)
+          successMsg = "Demo backup exported as .cfg"
+        }
 
         withContext(Dispatchers.IO) {
           appContext.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-            out.write(encoded.toByteArray(Charsets.UTF_8))
+            out.write(outBytes)
             out.flush()
           } ?: throw IllegalStateException("Could not open selected destination file.")
         }
@@ -1523,15 +1576,10 @@ class RouterViewModel(
         _uiState.update {
           it.copy(
             isExportingConfig = false,
-            status = status,
-            wifi = wifi,
-            wan = wan,
-            nat = nat,
-            sysTools = sysTools,
             apiLogs = repository.currentLogs(),
           )
         }
-        _snackbarEvents.tryEmit("Router configuration exported as .cfg backup")
+        _snackbarEvents.tryEmit(successMsg)
       } catch (_: SessionExpiredException) {
         _uiState.update { it.copy(isExportingConfig = false) }
         handleSessionExpired()
@@ -1546,7 +1594,11 @@ class RouterViewModel(
     if (_uiState.value.isRestoringConfig) return
     viewModelScope.launch {
       try {
-        val raw =
+        val displayName =
+          withContext(Dispatchers.IO) {
+            resolveDocumentDisplayName(uri) ?: "RouterCfm.cfg"
+          }
+        val fileBytes =
           withContext(Dispatchers.IO) {
             appContext.contentResolver.openInputStream(uri)?.use { stream ->
               val buffer = java.io.ByteArrayOutputStream()
@@ -1556,32 +1608,110 @@ class RouterViewModel(
                 val read = stream.read(chunk)
                 if (read <= 0) break
                 total += read
-                if (total > RouterConfigBackupCodec.MAX_BACKUP_BYTES) {
-                  throw IllegalArgumentException("The selected .cfg file is too large.")
+                if (total > RouterConfigBackupCodec.MAX_NATIVE_CFG_BYTES) {
+                  throw IllegalArgumentException("The selected .cfg file is too large (max 4 MB).")
                 }
                 buffer.write(chunk, 0, read)
               }
-              buffer.toString(Charsets.UTF_8.name())
+              buffer.toByteArray()
             } ?: throw IllegalStateException("Could not read selected .cfg file.")
           }
 
-        val parsed =
-          RouterConfigBackupCodec.decode(raw).getOrElse { err ->
-            _snackbarEvents.tryEmit(err.message ?: "Invalid .cfg backup file.")
+        if (fileBytes.isEmpty()) {
+          _snackbarEvents.tryEmit("The selected .cfg file is empty.")
+          return@launch
+        }
+        if (RouterConfigBackupCodec.looksLikeHtml(fileBytes)) {
+          _snackbarEvents.tryEmit("Selected file is HTML, not a valid router .cfg backup.")
+          return@launch
+        }
+
+        // Support legacy HikRouter JSON .cfg snapshots if picked
+        val headTrimmed = fileBytes.copyOfRange(0, minOf(fileBytes.size, 64)).toString(Charsets.UTF_8).trimStart()
+        if (headTrimmed.startsWith("{")) {
+          val decoded = RouterConfigBackupCodec.decode(fileBytes.toString(Charsets.UTF_8))
+          if (decoded.isSuccess) {
+            val parsed = decoded.getOrThrow()
+            val localhostMac = _uiState.value.nat?.localhost?.localhostMAC.orEmpty()
+            val summary = RouterConfigBackupCodec.summarize(parsed, localhostMac)
+            _uiState.update {
+              it.copy(
+                pendingRestoreBackup = parsed,
+                pendingRestoreSummary = summary,
+                pendingNativeRestore = null,
+              )
+            }
             return@launch
           }
-        val localhostMac = _uiState.value.nat?.localhost?.localhostMAC.orEmpty()
-        val summary = RouterConfigBackupCodec.summarize(parsed, localhostMac)
+        }
+
+        // Otherwise treat as native Hikvision DS-3WR12C RouterCfm.cfg backup
         _uiState.update {
           it.copy(
-            pendingRestoreBackup = parsed,
-            pendingRestoreSummary = summary,
+            pendingNativeRestore = PendingNativeCfgRestore(fileName = displayName, bytes = fileBytes),
+            pendingRestoreBackup = null,
+            pendingRestoreSummary = null,
           )
         }
       } catch (e: Exception) {
         _snackbarEvents.tryEmit("Could not open backup: ${e.localizedMessage ?: "Error"}")
       }
     }
+  }
+
+  fun dismissNativeRestore() {
+    _uiState.update { it.copy(pendingNativeRestore = null) }
+  }
+
+  fun confirmNativeRestore() {
+    val pending = _uiState.value.pendingNativeRestore ?: return
+    if (_uiState.value.isRestoringConfig) return
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+          isRestoringConfig = true,
+          pendingNativeRestore = null,
+        )
+      }
+      try {
+        val res = repository.uploadRouterCfg(pending.bytes, pending.fileName)
+        _uiState.update { it.copy(apiLogs = repository.currentLogs()) }
+        if (res.errCode == 100 || res.errCode == 0) {
+          runRebootCountdownAndReconnect(
+            seconds = 40,
+            demoMessage = "Demo config restore complete (${pending.fileName})",
+          )
+        } else {
+          _uiState.update { it.copy(isRestoringConfig = false) }
+          _snackbarEvents.tryEmit("Router rejected backup (errCode ${res.errCode}).")
+        }
+      } catch (_: SessionExpiredException) {
+        _uiState.update { it.copy(isRestoringConfig = false) }
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isRestoringConfig = false) }
+        _snackbarEvents.tryEmit("Restore upload failed: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  private fun resolveDocumentDisplayName(uri: Uri): String? {
+    return runCatching {
+      appContext.contentResolver.query(
+        uri,
+        arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+        null,
+        null,
+        null,
+      )?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+          if (idx >= 0) cursor.getString(idx) else null
+        } else {
+          null
+        }
+      }
+    }.getOrNull()
   }
 
   fun dismissRestorePreview() {
@@ -1663,12 +1793,24 @@ class RouterViewModel(
         backup.wan?.let { wanSection ->
           val basic = wanSection.basic ?: currentWan?.wanBasicCfg
           val adv = wanSection.adv ?: currentWan?.wanAdvCfg ?: WanAdvCfgDto()
+          val lan = currentWan?.lanCfg ?: LanCfgDto()
+          val tz = currentTools?.sysTime?.sysTimeZone ?: "51"
+          val autoMaint =
+            currentTools?.softWare?.autoMaintenanceEn?.equals("true", ignoreCase = true) ?: true
           if (basic != null) {
-            runCatching { repository.saveWanConfig(basic, adv) }
+            runCatching { repository.saveWanConfig(basic) }
               .onSuccess { restoredCount++ }
               .onFailure {
                 if (it is SessionExpiredException) throw it
                 failedSections.add("WAN")
+              }
+          }
+          if (wanSection.adv != null) {
+            runCatching { repository.saveWanAdvancedConfig(adv, lan, tz, autoMaint) }
+              .onSuccess { restoredCount++ }
+              .onFailure {
+                if (it is SessionExpiredException) throw it
+                failedSections.add("WAN Parameters")
               }
           }
         }

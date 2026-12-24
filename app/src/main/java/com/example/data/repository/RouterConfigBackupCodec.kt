@@ -95,17 +95,37 @@ data class RestoreBackupSummary(
   val includesLocalhostWarning: Boolean,
 )
 
+data class PendingNativeCfgRestore(
+  val fileName: String,
+  val bytes: ByteArray,
+) {
+  val sizeLabel: String
+    get() =
+      if (bytes.size >= 1024) {
+        String.format(Locale.US, "%.1f KB", bytes.size / 1024.0)
+      } else {
+        "${bytes.size} bytes"
+      }
+}
+
 object RouterConfigBackupCodec {
   const val FORMAT_ID = "hikrouter-cfg"
   const val SCHEMA_VERSION = 1
   const val MAX_BACKUP_BYTES = 2 * 1024 * 1024
+  const val MAX_NATIVE_CFG_BYTES = 4 * 1024 * 1024
 
   private val moshi: Moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
   private val adapter = moshi.adapter(RouterConfigBackup::class.java).indent("  ")
 
   fun defaultFileName(nowMs: Long = System.currentTimeMillis()): String {
     val stamp = SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date(nowMs))
-    return "hikrouter-backup-$stamp.cfg"
+    return "RouterCfm-$stamp.cfg"
+  }
+
+  fun looksLikeHtml(bytes: ByteArray): Boolean {
+    if (bytes.isEmpty()) return false
+    val head = bytes.copyOfRange(0, minOf(bytes.size, 512)).toString(Charsets.UTF_8).lowercase(Locale.US)
+    return head.contains("<!doctype html") || head.contains("<html") || head.contains("login.html")
   }
 
   fun buildBackup(

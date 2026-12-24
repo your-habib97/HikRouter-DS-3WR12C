@@ -233,6 +233,7 @@ fun HikRouterApp(
                       onToggleLedStatus = viewModel::toggleLedStatusQuick,
                       onRebootRouter = viewModel::rebootRouter,
                       onCycleThroughputAnimation = viewModel::cycleThroughputAnimation,
+                      onCheckFirmware = viewModel::checkFirmwareAndSystem,
                     )
                   }
                   composable(RouterRoutes.DEVICES) {
@@ -267,6 +268,7 @@ fun HikRouterApp(
                       onStartSpeedTest = viewModel::startSpeedTest,
                       onStopSpeedTest = viewModel::stopSpeedTest,
                       onSaveWan = viewModel::saveWanSettings,
+                      onSaveWanAdvanced = viewModel::saveWanAdvancedSettings,
                       onSaveLan = viewModel::saveLanSettings,
                       onAddStaticBinding = viewModel::addStaticIpBinding,
                       onRemoveStaticBinding = viewModel::removeStaticIpBinding,
@@ -282,7 +284,6 @@ fun HikRouterApp(
                       onClearIntruderAlerts = viewModel::clearIntruderAlerts,
                       onNotificationPermissionDenied = viewModel::onNotificationPermissionDenied,
                       onToggleAutoMaintenance = viewModel::toggleAutoMaintenance,
-                      onCheckFirmware = viewModel::checkFirmwareAndSystem,
                       onPollingIntervalChange = viewModel::updatePollingInterval,
                       onChangePassword = viewModel::changeAdminPassword,
                       onEditSavedCredentials = viewModel::openManualPasswordSetup,
@@ -290,6 +291,8 @@ fun HikRouterApp(
                       onImportConfig = viewModel::prepareRestoreFromUri,
                       onConfirmRestoreBackup = viewModel::confirmRestoreBackup,
                       onDismissRestorePreview = viewModel::dismissRestorePreview,
+                      onConfirmNativeRestore = viewModel::confirmNativeRestore,
+                      onDismissNativeRestore = viewModel::dismissNativeRestore,
                     )
                   }
                 }

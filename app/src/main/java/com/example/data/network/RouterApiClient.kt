@@ -30,6 +30,7 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -222,11 +223,95 @@ class RouterApiClient {
       if (isSessionExpiredBody(raw)) {
         throw SessionExpiredException()
       }
-      val parsed = parseJson<RouterActionResponse>(raw) ?: RouterActionResponse(errCode = 0)
+      val parsed = parseRouterActionResponse(raw)
       if (parsed.errCode == 101) {
         throw SessionExpiredException()
       }
       parsed
+    }
+
+  suspend fun downloadRouterCfg(): ByteArray =
+    withContext(Dispatchers.IO) {
+      val start = System.currentTimeMillis()
+      val url = "$baseUrl/cgi-bin/DownloadCfg/RouterCfm.cfg?${System.currentTimeMillis()}"
+      val request =
+        Request.Builder()
+          .url(url)
+          .get()
+          .header("Accept", "*/*")
+          .header("Referer", "$baseUrl/index.html")
+          .build()
+
+      client.newCall(request).execute().use { response ->
+        val contentType = response.header("Content-Type").orEmpty()
+        val bytes = response.body?.bytes() ?: ByteArray(0)
+        recordLog(
+          method = "GET",
+          endpoint = url.removePrefix(baseUrl),
+          statusCode = response.code,
+          durationMs = System.currentTimeMillis() - start,
+          requestPreview = "",
+          responsePreview = "[$contentType] ${bytes.size} bytes (config masked)",
+        )
+        if (!response.isSuccessful) {
+          throw RouterHttpException(response.code, "Backup download failed (HTTP ${response.code})")
+        }
+        val headText = bytes.copyOfRange(0, minOf(bytes.size, 512)).toString(Charsets.UTF_8)
+        if (contentType.contains("text/html", ignoreCase = true) || isSessionExpiredBody(headText)) {
+          throw SessionExpiredException()
+        }
+        if (bytes.isEmpty()) {
+          throw IOException("Router returned an empty configuration file.")
+        }
+        bytes
+      }
+    }
+
+  suspend fun uploadRouterCfg(cfgBytes: ByteArray, fileName: String = "RouterCfm.cfg"): RouterActionResponse =
+    withContext(Dispatchers.IO) {
+      val start = System.currentTimeMillis()
+      val safeName = fileName.ifBlank { "RouterCfm.cfg" }
+      val url = "$baseUrl/cgi-bin/UploadCfg"
+      val multipartBody =
+        MultipartBody.Builder()
+          .setType(MultipartBody.FORM)
+          .addFormDataPart(
+            "file",
+            safeName,
+            cfgBytes.toRequestBody("application/octet-stream".toMediaType()),
+          )
+          .build()
+      val request =
+        Request.Builder()
+          .url(url)
+          .post(multipartBody)
+          .header("Accept", "*/*")
+          .header("Origin", baseUrl)
+          .header("Referer", "$baseUrl/index.html")
+          .build()
+
+      client.newCall(request).execute().use { response ->
+        val body = response.body?.string().orEmpty()
+        recordLog(
+          method = "POST",
+          endpoint = "/cgi-bin/UploadCfg",
+          statusCode = response.code,
+          durationMs = System.currentTimeMillis() - start,
+          requestPreview = "file=$safeName (${cfgBytes.size} bytes)",
+          responsePreview = body.take(500),
+        )
+        if (!response.isSuccessful) {
+          throw RouterHttpException(response.code, "Backup upload failed (HTTP ${response.code})")
+        }
+        if (isSessionExpiredBody(body)) {
+          throw SessionExpiredException()
+        }
+        val parsed = parseRouterActionResponse(body)
+        if (parsed.errCode == 101) {
+          throw SessionExpiredException()
+        }
+        parsed
+      }
     }
 
   private suspend inline fun <reified T> getJson(endpoint: String, query: String): T =
@@ -348,5 +433,22 @@ class RouterApiClient {
       )
     val updated = (listOf(entry) + _apiLogs.value).take(50)
     _apiLogs.value = updated
+  }
+
+  private fun parseRouterActionResponse(raw: String): RouterActionResponse {
+    val errCodeMatch = ACTION_ERR_CODE_REGEX.find(raw)
+    val parsedCode = errCodeMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
+    if (parsedCode != null) {
+      return RouterActionResponse(errCode = parsedCode)
+    }
+    return parseJson<RouterActionResponse>(raw) ?: RouterActionResponse(errCode = 0)
+  }
+
+  companion object {
+    private val ACTION_ERR_CODE_REGEX = Regex("\"errCode\"\\s*:\\s*\"?(-?\\d+)\"?")
+
+    internal fun parseErrCodeValue(raw: String): Int? {
+      return ACTION_ERR_CODE_REGEX.find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
   }
 }

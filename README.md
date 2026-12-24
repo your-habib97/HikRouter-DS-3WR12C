@@ -1,4 +1,4 @@
-# HikRouter (`v25`)
+# HikRouter (`v29`)
 
 Native Android (Kotlin + Jetpack Compose + Material 3) router management app for the **Hikvision DS-3WR12C** (`192.168.0.1`), built to give full mobile control without needing Desktop Mode in a browser.
 
@@ -10,8 +10,8 @@ Includes a companion **Manifest V3 Auto-Login Browser Extension** (`browser-exte
 
 Download the latest APK and browser extension directly from the **[Releases](../../releases)** page:
 
-- **Android App:** `HikRouter-v25-debug.apk`
-- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v25.zip`
+- **Android App:** `HikRouter-v29-debug.apk`
+- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v29.zip`
 
 > **No Hikvision router on hand?** Install the APK and tap **Preview UI (Demo Snapshot)** on the login screen to explore all 5 tabs, live throughput charts, speed test simulation, and device management with built-in demo data.
 
@@ -45,19 +45,19 @@ Download the latest APK and browser extension directly from the **[Releases](../
   - Filter devices by `All`, `5 GHz`, `2.4 GHz`, `Wired`, or `Blocked` / `Whitelist` (dynamic label matching the router's active MAC Filter mode).
   - Switch safely between **Blacklist** (`deny`) and **Whitelist** (`pass`) modes with confirmation dialogs, empty-list protection, and current admin/proxy device (`localhostMAC`) lockout warnings.
   - Add or remove MAC addresses directly in either mode; in **Whitelist** mode, the Client Management access toggle is automatically hidden to match the router firmware.
-  - Tap any device card to **expand inline** and edit nicknames, choose custom **device icons** (phone, laptop, TV, camera, tablet, desktop, console, router), set download/upload speed caps in either **KB/s or MB/s** (automatically converted to KB/s for the router), or manage access right inside the card.
+  - Tap any device card to **expand inline** and edit nicknames, choose custom **device icons** (phone, laptop, TV, camera, tablet, desktop, console, router), set symmetric or custom download/upload speed caps in **Kbps or Mbps** (automatically converted to router KB/s units), or manage access right inside the card.
   - Inline pending unknown-device banners with 1-tap **Trust** or **Block** (Whitelist-aware).
 - **Wi-Fi Settings**
   - Independent or unified **2.4 GHz & 5 GHz** configuration (SSID, password, scannable Wi-Fi QR code, plus collapsible **Advanced** settings for Hide SSID, security mode, dynamic channels, and bandwidth).
   - **Guest Wi-Fi** with unified/separate band support, validity (`4 hours`, `8 hours`, `Always`), and shared download speed limit (`Unlimited`, `2/4/8 Mbps`, or custom).
   - **Signal Strength** (`High`/`Medium`/`Low` on 2.4 GHz, `High`/`Low` on 5 GHz), **Beamforming**, and **WPS** (`PIN` & `Start PBC`).
 - **Internet & Network**
-  - Built-in multi-second speed test (warm-up + 6-sample median ping, sustained looping download, and server-confirmed upload measurement), WAN (PPPoE / DHCP / Static), and LAN / DHCP configuration.
+  - Built-in multi-second speed test (warm-up + 6-sample median ping, sustained looping download, and server-confirmed upload measurement), real **WAN Connection** (`POST /goform/setWifiRelay` for PPPoE / Dynamic IP / Static IP with exact `12003030` auth-error detection), **WAN Parameters** (`POST /goform/setSysTools` with MTU presets, `Auto` / `100M` / `10M` port speed, and MAC Clone), and **LAN / DHCP / DNS** configuration.
   - **IP & MAC Binding** (`staticIPList`) to reserve fixed LAN IPs with one-tap connected device quick-fill.
 - **Tools & Intruder Watch**
   - Optional foreground **Intruder Watch** (toggled OFF by default, `30s`/`45s`/`60s` check interval, safe over local Wi-Fi or Tailscale VPN) that alerts on newly seen MAC addresses with direct **Trust** and **Block** notification actions.
-  - **Config Backup & Restore (`.cfg`)** to export and restore Wi-Fi, WAN, LAN, MAC filter rules, static IP bindings, LED state, and custom device icons using Android's zero-permission document picker.
-  - Dedicated **Auto Maintenance** control card, read-only **Firmware & System Info** update check, **Router Clock & Time Zone**, admin password change, and polling interval settings.
+  - **Native Config Backup & Restore (`RouterCfm.cfg`)** directly compatible with the Hikvision DS-3WR12C web panel (`/cgi-bin/DownloadCfg/RouterCfm.cfg` & `/cgi-bin/UploadCfg`) with automatic reboot countdown and reconnect, using Android's zero-permission document picker.
+  - Dedicated **Auto Maintenance** control card, admin password change, and polling interval settings (**Firmware & System Info** opens from the Dashboard **WAN Uptime** card).
 - **Mises / Chromium Auto-Login Extension**
   - Locally stores your router password, automatically signs in at `http://192.168.0.1/`, handles slow loads or multi-tab errors gracefully without wiping saved settings, and includes a manual **Login / Retry** popup button.
 
@@ -65,9 +65,9 @@ Download the latest APK and browser extension directly from the **[Releases](../
 
 ## Browser Extension Installation (Mises Browser)
 
-1. Download `hikrouter-auto-login-v25.zip` from **[Releases](../../releases)**.
+1. Download `hikrouter-auto-login-v29.zip` from **[Releases](../../releases)**.
 2. Open **Mises Browser** -> **Menu** -> **Extensions**.
-3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v25.zip`.
+3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v29.zip`.
 4. Open **HikRouter Auto Login** from Extensions, enter your router admin password once, and tap **Save Password**.
 
 ---

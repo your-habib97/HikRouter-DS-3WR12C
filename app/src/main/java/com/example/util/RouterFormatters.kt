@@ -18,10 +18,11 @@ object RouterFormatters {
   }
 
   fun formatSpeedKbps(kbps: Double): String {
+    val totalBitsKbps = kbps * 8.0
     return when {
-      kbps >= 1024.0 -> String.format(Locale.US, "%.2f MB/s", kbps / 1024.0)
-      kbps >= 100.0 -> String.format(Locale.US, "%.0f KB/s", kbps)
-      else -> String.format(Locale.US, "%.1f KB/s", kbps)
+      totalBitsKbps >= 1024.0 -> String.format(Locale.US, "%.2f Mbps", totalBitsKbps / 1024.0)
+      totalBitsKbps >= 100.0 -> String.format(Locale.US, "%.0f Kbps", totalBitsKbps)
+      else -> String.format(Locale.US, "%.1f Kbps", totalBitsKbps)
     }
   }
 
@@ -29,10 +30,12 @@ object RouterFormatters {
     val valKbps = limitKbpsRaw.toDoubleOrNull() ?: 0.0
     return if (valKbps <= 0.0 || valKbps >= 35000.0) {
       "Unlimited"
-    } else if (valKbps >= 1024.0) {
-      String.format(Locale.US, "%.1f MB/s", valKbps / 1024.0)
+    } else if (valKbps >= 128.0) {
+      val mbps = valKbps / 128.0
+      if (mbps % 1.0 == 0.0) String.format(Locale.US, "%.0f Mbps", mbps)
+      else String.format(Locale.US, "%.1f Mbps", mbps)
     } else {
-      String.format(Locale.US, "%.0f KB/s", valKbps)
+      String.format(Locale.US, "%.0f Kbps", valKbps * 8.0)
     }
   }
 
@@ -66,6 +69,8 @@ object RouterFormatters {
       isWanOnline(wanConnectStatus, internetState, wanIp) -> "Internet Connected"
       wanConnectStatus.endsWith("01") -> "WAN Cable Unplugged"
       wanConnectStatus.endsWith("02") || wanConnectStatus.endsWith("03") -> "Connecting..."
+      wanConnectStatus == "12003030" || (wanConnectStatus.startsWith("12") && wanConnectStatus.endsWith("30")) ->
+        "PPPoE Auth / Dial Error"
       wanConnectStatus.endsWith("04") || wanConnectStatus.endsWith("05") -> "PPPoE Auth Error"
       else -> "Offline ($wanConnectStatus)"
     }
@@ -159,18 +164,18 @@ object RouterFormatters {
   fun parseSpeedCapToKbps(input: String, unit: SpeedCapUnit): String {
     val parsed = input.trim().toDoubleOrNull() ?: return "38528.00"
     if (parsed <= 0.0) return "38528.00"
-    val kbps = if (unit == SpeedCapUnit.MB) parsed * 1024.0 else parsed
-    return kotlin.math.round(kbps).toInt().coerceIn(1, 38528).toString()
+    val routerKBps = if (unit == SpeedCapUnit.MB) parsed * 128.0 else parsed / 8.0
+    return kotlin.math.round(routerKBps).toInt().coerceIn(1, 38528).toString()
   }
 
   fun formatSpeedCapForInput(kbpsRaw: String, unit: SpeedCapUnit): String {
-    val kbps = kbpsRaw.trim().toDoubleOrNull() ?: return ""
-    if (kbps <= 0.0 || kbps >= 35000.0) return ""
+    val routerKBps = kbpsRaw.trim().toDoubleOrNull() ?: return ""
+    if (routerKBps <= 0.0 || routerKBps >= 35000.0) return ""
     return when (unit) {
-      SpeedCapUnit.KB -> kotlin.math.round(kbps).toInt().toString()
+      SpeedCapUnit.KB -> kotlin.math.round(routerKBps * 8.0).toInt().toString()
       SpeedCapUnit.MB -> {
-        val mb = kbps / 1024.0
-        val rounded = kotlin.math.round(mb * 100.0) / 100.0
+        val mbps = routerKBps / 128.0
+        val rounded = kotlin.math.round(mbps * 100.0) / 100.0
         if (rounded % 1.0 == 0.0) rounded.toInt().toString()
         else String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
       }
@@ -185,8 +190,8 @@ object RouterFormatters {
 }
 
 enum class SpeedCapUnit(val label: String) {
-  KB("KB/s"),
-  MB("MB/s"),
+  KB("Kbps"),
+  MB("Mbps"),
 }
 
 val ColorSchemeSuccess = Color(0xFF10B981)

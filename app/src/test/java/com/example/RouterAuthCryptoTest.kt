@@ -17,6 +17,7 @@ import com.example.data.model.WifiBeamformingDto
 import com.example.data.model.WifiGuestDto
 import com.example.data.model.WifiPowerDto
 import com.example.data.model.WifiWpsDto
+import com.example.data.network.RouterApiClient
 import com.example.data.network.computeAdaptiveUploadChunkBytes
 import com.example.data.network.computeThroughputMbps
 import com.example.data.network.medianInt
@@ -52,7 +53,14 @@ class RouterAuthCryptoTest {
     assertTrue(RouterFormatters.isWanOnline("13103060", "true", "10.203.19.166"))
     assertFalse(RouterFormatters.isWanOnline("13103001", "false", ""))
     assertEquals("3h 41m", RouterFormatters.formatUptime(13297L))
-    assertEquals("1.08 MB/s", RouterFormatters.formatSpeedKbps("1110"))
+    assertEquals("8.67 Mbps", RouterFormatters.formatSpeedKbps("1110"))
+    assertEquals("32.0 Kbps", RouterFormatters.formatSpeedKbps("4"))
+    assertEquals("10 Mbps", RouterFormatters.formatLimitLabel("1280"))
+    assertEquals("512 Kbps", RouterFormatters.formatLimitLabel("64"))
+    assertEquals(
+      "PPPoE Auth / Dial Error",
+      RouterFormatters.decodeWanStatusLabel("12003030", "false", ""),
+    )
     assertEquals(
       "WIFI:T:WPA;S:Home_5G;P:secret;;",
       RouterFormatters.buildWifiQrPayload("Home_5G", "secret", "WPA2/AES"),
@@ -78,12 +86,15 @@ class RouterAuthCryptoTest {
     assertFalse(RouterFormatters.isValidIpv4("192.168.0"))
     assertEquals("(GMT+06:00) Astana, Dhaka", RouterFormatters.formatTimeZone("51"))
     assertEquals("Zone 99", RouterFormatters.formatTimeZone("99"))
-    assertEquals("1536", RouterFormatters.parseSpeedCapToKbps("1.5", SpeedCapUnit.MB))
-    assertEquals("2048", RouterFormatters.parseSpeedCapToKbps("2", SpeedCapUnit.MB))
+    assertEquals("192", RouterFormatters.parseSpeedCapToKbps("1.5", SpeedCapUnit.MB))
+    assertEquals("256", RouterFormatters.parseSpeedCapToKbps("2", SpeedCapUnit.MB))
+    assertEquals("64", RouterFormatters.parseSpeedCapToKbps("512", SpeedCapUnit.KB))
     assertEquals("38528.00", RouterFormatters.parseSpeedCapToKbps("", SpeedCapUnit.MB))
-    assertEquals("1.5", RouterFormatters.formatSpeedCapForInput("1536", SpeedCapUnit.MB))
+    assertEquals("1.5", RouterFormatters.formatSpeedCapForInput("192", SpeedCapUnit.MB))
     assertEquals("1024", RouterFormatters.convertSpeedCapInput("1", SpeedCapUnit.MB, SpeedCapUnit.KB))
-    assertEquals("2.5", RouterFormatters.convertSpeedCapInput("2560", SpeedCapUnit.KB, SpeedCapUnit.MB))
+    assertEquals("2", RouterFormatters.convertSpeedCapInput("2048", SpeedCapUnit.KB, SpeedCapUnit.MB))
+    assertEquals("Kbps", SpeedCapUnit.KB.label)
+    assertEquals("Mbps", SpeedCapUnit.MB.label)
   }
 
   @Test
@@ -522,7 +533,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v25",
+        appVersion = "v29",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -546,7 +557,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v25", decoded.appVersion)
+    assertEquals("v29", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 
@@ -557,5 +568,80 @@ class RouterAuthCryptoTest {
 
     assertTrue(RouterConfigBackupCodec.decode("").isFailure)
     assertTrue(RouterConfigBackupCodec.decode("{\"format\":\"other\",\"schemaVersion\":1}").isFailure)
+  }
+
+  @Test
+  fun nativeCfgHelpersParseErrCodeAndRejectHtml() {
+    assertEquals(100, RouterApiClient.parseErrCodeValue("{\"errCode\":\"100\"}"))
+    assertEquals(100, RouterApiClient.parseErrCodeValue("{\"errCode\":100}"))
+    assertEquals(101, RouterApiClient.parseErrCodeValue("{\"errCode\":\"101\"}"))
+    assertEquals(0, RouterApiClient.parseErrCodeValue("{\"errCode\":0}"))
+    assertTrue(RouterConfigBackupCodec.looksLikeHtml("<!DOCTYPE html><html></html>".toByteArray()))
+    assertFalse(RouterConfigBackupCodec.looksLikeHtml(byteArrayOf(0x01, 0x02, 0x03, 0x04)))
+    assertTrue(RouterConfigBackupCodec.defaultFileName(0L).startsWith("RouterCfm-"))
+    assertTrue(RouterConfigBackupCodec.defaultFileName(0L).endsWith(".cfg"))
+  }
+
+  @Test
+  fun wanPayloadCodecMatchesDs3wr12cSetWifiRelayCaptures() {
+    val pppoe =
+      com.example.data.repository.WanPayloadCodec.buildSetWifiRelayFormParams(
+        com.example.data.model.WanBasicCfgDto(
+          wanType = "pppoe",
+          wanPPPoEUser = "user@07",
+          wanPPPoEPwd = "secret",
+        )
+      )
+    assertEquals(
+      mapOf(
+        "module1" to "wifiRelay",
+        "module2" to "wanBasicCfg",
+        "wifiRelayType" to "disabled",
+        "wanType" to "pppoe",
+        "wanPPPoEUser" to "user@07",
+        "wanPPPoEPwd" to "secret",
+      ),
+      pppoe,
+    )
+
+    val dhcp =
+      com.example.data.repository.WanPayloadCodec.buildSetWifiRelayFormParams(
+        com.example.data.model.WanBasicCfgDto(wanType = "dhcp")
+      )
+    assertEquals(
+      mapOf(
+        "module1" to "wifiRelay",
+        "module2" to "wanBasicCfg",
+        "wifiRelayType" to "disabled",
+        "wanType" to "dhcp",
+      ),
+      dhcp,
+    )
+
+    val staticCfg =
+      com.example.data.repository.WanPayloadCodec.buildSetWifiRelayFormParams(
+        com.example.data.model.WanBasicCfgDto(
+          wanType = "static",
+          wanIP = "10.10.10.2",
+          wanMask = "255.255.255.0",
+          wanGateway = "10.10.10.1",
+          wanDns1 = "8.8.8.8",
+          wanDns2 = "1.1.1.1",
+        )
+      )
+    assertEquals(
+      mapOf(
+        "module1" to "wifiRelay",
+        "module2" to "wanBasicCfg",
+        "wifiRelayType" to "disabled",
+        "wanType" to "static",
+        "wanIP" to "10.10.10.2",
+        "wanMask" to "255.255.255.0",
+        "wanGateway" to "10.10.10.1",
+        "wanDns1" to "8.8.8.8",
+        "wanDns2" to "1.1.1.1",
+      ),
+      staticCfg,
+    )
   }
 }

@@ -69,7 +69,8 @@ fun InternetScreen(
   uiState: RouterUiState,
   onStartSpeedTest: () -> Unit,
   onStopSpeedTest: () -> Unit,
-  onSaveWan: (WanBasicCfgDto, WanAdvCfgDto) -> Unit,
+  onSaveWan: (WanBasicCfgDto) -> Unit,
+  onSaveWanAdvanced: (WanAdvCfgDto) -> Unit,
   onSaveLan: (LanCfgDto) -> Unit,
   onAddStaticBinding: (ip: String, mac: String, remark: String) -> Unit,
   onRemoveStaticBinding: (StaticIpBindingDto) -> Unit,
@@ -103,6 +104,8 @@ fun InternetScreen(
   var dhcpEn by remember(baseLan) { mutableStateOf(baseLan.dhcpEn == "true") }
   var dhcpStart by remember(baseLan) { mutableStateOf(baseLan.lanDhcpStartIP) }
   var dhcpEnd by remember(baseLan) { mutableStateOf(baseLan.lanDhcpEndIP) }
+  var lanDns1 by remember(baseLan) { mutableStateOf(baseLan.lanDns1) }
+  var lanDns2 by remember(baseLan) { mutableStateOf(baseLan.lanDns2) }
 
   if (showAddBindingDialog) {
     AddStaticIpBindingDialog(
@@ -244,46 +247,90 @@ fun InternetScreen(
             )
           }
 
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-              value = dns1,
-              onValueChange = { dns1 = it },
-              label = { Text("Primary DNS") },
-              singleLine = true,
-              textStyle = MonoDataStyle,
-              modifier = Modifier.weight(1f).testTag("wan_dns1_input"),
-            )
-            OutlinedTextField(
-              value = dns2,
-              onValueChange = { dns2 = it },
-              label = { Text("Secondary DNS") },
-              singleLine = true,
-              textStyle = MonoDataStyle,
-              modifier = Modifier.weight(1f).testTag("wan_dns2_input"),
-            )
+          if (wanType.equals("static", ignoreCase = true)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              OutlinedTextField(
+                value = dns1,
+                onValueChange = { dns1 = it },
+                label = { Text("Primary DNS") },
+                singleLine = true,
+                textStyle = MonoDataStyle,
+                modifier = Modifier.weight(1f).testTag("wan_dns1_input"),
+              )
+              OutlinedTextField(
+                value = dns2,
+                onValueChange = { dns2 = it },
+                label = { Text("Secondary DNS") },
+                singleLine = true,
+                textStyle = MonoDataStyle,
+                modifier = Modifier.weight(1f).testTag("wan_dns2_input"),
+              )
+            }
+          }
+
+          Button(
+            onClick = {
+              onSaveWan(
+                baseWan.copy(
+                  wanType = wanType,
+                  wanPPPoEUser = pppoeUser,
+                  wanPPPoEPwd = pppoePwd,
+                  wanIP = staticIp,
+                  wanMask = staticMask,
+                  wanGateway = staticGw,
+                  wanDns1 = dns1,
+                  wanDns2 = dns2,
+                )
+              )
+            },
+            enabled = !uiState.isSaving,
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("wan_save_button"),
+            shape = RoundedCornerShape(14.dp),
+          ) {
+            Text(if (uiState.isSaving) "Applying..." else "Apply WAN Connection", maxLines = 1)
+          }
+
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+          Text("WAN Parameters (MTU, Port Speed & MAC)", style = MaterialTheme.typography.titleSmall)
+
+          Text("MTU", style = MaterialTheme.typography.labelMedium)
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            listOf("1492", "1480", "1450", "1400").forEach { preset ->
+              FilterChip(
+                selected = mtu == preset,
+                onClick = { mtu = preset },
+                label = { Text(preset, maxLines = 1, softWrap = false) },
+                modifier = Modifier.testTag("wan_mtu_preset_$preset"),
+              )
+            }
           }
 
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
               value = mtu,
               onValueChange = { mtu = it.filter { ch -> ch.isDigit() } },
-              label = { Text("MTU") },
+              label = { Text("MTU (Manual)") },
               singleLine = true,
               textStyle = MonoDataStyle,
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
               modifier = Modifier.weight(1f).testTag("wan_mtu_input"),
             )
             Column(modifier = Modifier.weight(1.4f)) {
-              Text("WAN Speed", style = MaterialTheme.typography.labelSmall)
+              Text("WAN Port Speed", style = MaterialTheme.typography.labelSmall)
               FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
               ) {
-                listOf("Auto", "100").forEach { sp ->
+                listOf("Auto" to "Auto", "100" to "100M", "10" to "10M").forEach { (value, label) ->
                   FilterChip(
-                    selected = wanSpeed.equals(sp, ignoreCase = true),
-                    onClick = { wanSpeed = sp },
-                    label = { Text(if (sp == "Auto") "Auto" else "100M", maxLines = 1, softWrap = false) },
+                    selected = wanSpeed.equals(value, ignoreCase = true),
+                    onClick = { wanSpeed = value },
+                    label = { Text(label, maxLines = 1, softWrap = false) },
+                    modifier = Modifier.testTag("wan_speed_${value.lowercase()}"),
                   )
                 }
               }
@@ -330,31 +377,21 @@ fun InternetScreen(
 
           Button(
             onClick = {
-              onSaveWan(
-                baseWan.copy(
-                  wanType = wanType,
-                  wanPPPoEUser = pppoeUser,
-                  wanPPPoEPwd = pppoePwd,
-                  wanIP = staticIp,
-                  wanMask = staticMask,
-                  wanGateway = staticGw,
-                  wanDns1 = dns1,
-                  wanDns2 = dns2,
-                ),
+              onSaveWanAdvanced(
                 baseAdv.copy(
                   wanType = wanType,
                   wanMTU = mtu,
                   wanSpeed = wanSpeed,
                   macClone = macClone,
                   macCurrentWan = customMac,
-                ),
+                )
               )
             },
             enabled = !uiState.isSaving,
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("wan_save_button"),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("wan_adv_save_button"),
             shape = RoundedCornerShape(14.dp),
           ) {
-            Text(if (uiState.isSaving) "Applying..." else "Apply Internet Settings", maxLines = 1)
+            Text(if (uiState.isSaving) "Saving..." else "Save WAN Parameters", maxLines = 1)
           }
         }
       }
@@ -423,6 +460,25 @@ fun InternetScreen(
             )
           }
 
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+              value = lanDns1,
+              onValueChange = { lanDns1 = it },
+              label = { Text("Preferred DNS") },
+              singleLine = true,
+              textStyle = MonoDataStyle,
+              modifier = Modifier.weight(1f).testTag("lan_dns1_input"),
+            )
+            OutlinedTextField(
+              value = lanDns2,
+              onValueChange = { lanDns2 = it },
+              label = { Text("Alternate DNS") },
+              singleLine = true,
+              textStyle = MonoDataStyle,
+              modifier = Modifier.weight(1f).testTag("lan_dns2_input"),
+            )
+          }
+
           Button(
             onClick = {
               onSaveLan(
@@ -432,6 +488,8 @@ fun InternetScreen(
                   dhcpEn = dhcpEn.toString(),
                   lanDhcpStartIP = dhcpStart,
                   lanDhcpEndIP = dhcpEnd,
+                  lanDns1 = lanDns1,
+                  lanDns2 = lanDns2,
                 )
               )
             },

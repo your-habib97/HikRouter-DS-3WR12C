@@ -1183,8 +1183,8 @@ private fun DeviceInlineQosEditor(
     val downV = device.qosListDownLimit.toDoubleOrNull() ?: 38528.0
     val upV = device.qosListUpLimit.toDoubleOrNull() ?: 38528.0
     val preferMb =
-      (downV in 1024.0..34999.0 && kotlin.math.round(downV).toInt() % 512 == 0) ||
-        (upV in 1024.0..34999.0 && kotlin.math.round(upV).toInt() % 512 == 0)
+      (downV in 128.0..34999.0 && kotlin.math.round(downV).toInt() % 64 == 0) ||
+        (upV in 128.0..34999.0 && kotlin.math.round(upV).toInt() % 64 == 0)
     mutableStateOf(if (preferMb) SpeedCapUnit.MB else SpeedCapUnit.KB)
   }
   var downLimit by remember(device.qosListMac) {
@@ -1263,38 +1263,43 @@ private fun DeviceInlineQosEditor(
       }
     }
 
-    Text("Quick Bandwidth Caps (Download)", style = MaterialTheme.typography.labelLarge)
+    Text("Quick Speed Limits (Down + Up)", style = MaterialTheme.typography.labelLarge)
     Row(
       modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       listOf(
         "Unlimited" to "",
-        "512 KB/s" to "512",
-        "1 MB/s" to "1024",
-        "2 MB/s" to "2048",
-        "5 MB/s" to "5120",
-        "10 MB/s" to "10240",
+        "1 Mbps" to "128",
+        "2 Mbps" to "256",
+        "5 Mbps" to "640",
+        "10 Mbps" to "1280",
+        "20 Mbps" to "2560",
+        "50 Mbps" to "6400",
       ).forEach { (label, kbps) ->
         val chipSelected =
-          if (kbps.isEmpty()) downLimit.isBlank()
-          else downLimit.isNotBlank() && currentDownKbps == kbps
+          if (kbps.isEmpty()) downLimit.isBlank() && upLimit.isBlank()
+          else downLimit.isNotBlank() && upLimit.isNotBlank() && currentDownKbps == kbps && currentUpKbps == kbps
         FilterChip(
           selected = chipSelected,
           onClick = {
             if (kbps.isEmpty()) {
               downLimit = ""
+              upLimit = ""
             } else {
               val kbpsNum = kbps.toInt()
-              val targetUnit = if (kbpsNum >= 1024) SpeedCapUnit.MB else SpeedCapUnit.KB
-              if (targetUnit != speedUnit) {
-                upLimit = RouterFormatters.convertSpeedCapInput(upLimit, speedUnit, targetUnit)
-                speedUnit = targetUnit
-              }
-              downLimit = RouterFormatters.formatSpeedCapForInput(kbps, targetUnit)
+              val targetUnit = if (kbpsNum >= 128) SpeedCapUnit.MB else SpeedCapUnit.KB
+              speedUnit = targetUnit
+              val formatted = RouterFormatters.formatSpeedCapForInput(kbps, targetUnit)
+              downLimit = formatted
+              upLimit = formatted
             }
           },
           label = { Text(label, maxLines = 1, softWrap = false) },
+          modifier =
+            Modifier.testTag(
+              "speed_preset_${if (kbps.isEmpty()) "unlimited" else kbps}"
+            ),
         )
       }
     }
@@ -1314,7 +1319,7 @@ private fun DeviceInlineQosEditor(
         singleLine = true,
         supportingText =
           if (speedUnit == SpeedCapUnit.MB && downLimit.isNotBlank()) {
-            { Text("= $currentDownKbps KB/s") }
+            { Text("= ${(currentDownKbps.toIntOrNull() ?: 0) * 8} Kbps") }
           } else {
             null
           },
@@ -1339,7 +1344,7 @@ private fun DeviceInlineQosEditor(
         singleLine = true,
         supportingText =
           if (speedUnit == SpeedCapUnit.MB && upLimit.isNotBlank()) {
-            { Text("= $currentUpKbps KB/s") }
+            { Text("= ${(currentUpKbps.toIntOrNull() ?: 0) * 8} Kbps") }
           } else {
             null
           },

@@ -7,9 +7,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.prefs.ThroughputAnimationStyle
 import com.example.ui.RouterUiState
+import com.example.ui.components.FirmwareSystemInfoDialog
 import com.example.ui.components.LiveThroughputVisualizer
 import com.example.ui.components.QuickActionsCard
 import com.example.ui.components.RebootConfirmDialog
@@ -76,6 +79,7 @@ fun DashboardScreen(
   onToggleLedStatus: () -> Unit,
   onRebootRouter: () -> Unit,
   onCycleThroughputAnimation: () -> Unit,
+  onCheckFirmware: () -> Unit,
 ) {
   val status = uiState.status
   val stats = status?.statistics
@@ -115,6 +119,17 @@ fun DashboardScreen(
 
   var qrTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
   var showRebootConfirm by remember { mutableStateOf(false) }
+  var showSystemInfoDialog by remember { mutableStateOf(false) }
+
+  if (showSystemInfoDialog) {
+    FirmwareSystemInfoDialog(
+      status = status,
+      sysTools = uiState.sysTools,
+      isCheckingFirmware = uiState.isCheckingFirmware,
+      onCheckFirmware = onCheckFirmware,
+      onDismiss = { showSystemInfoDialog = false },
+    )
+  }
 
   qrTarget?.let { (title, ssid, pwd) ->
     WifiQrDialog(
@@ -361,17 +376,20 @@ fun DashboardScreen(
     // Quick Summary Row: Clients & Uptime
     item {
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Surface(
           onClick = onNavigateDevices,
-          modifier = Modifier.weight(1f).testTag("dashboard_devices_card"),
+          modifier = Modifier.weight(1f).fillMaxHeight().testTag("dashboard_devices_card"),
           shape = MaterialTheme.shapes.medium,
           color = MaterialTheme.colorScheme.surface,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
         ) {
-          Column(modifier = Modifier.padding(14.dp)) {
+          Column(
+            modifier = Modifier.fillMaxSize().padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+          ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(
                 imageVector = Icons.Filled.Devices,
@@ -380,29 +398,44 @@ fun DashboardScreen(
                 modifier = Modifier.size(17.dp),
               )
               Spacer(Modifier.width(6.dp))
-              Text("Online Devices", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+              Text(
+                text = "Online Devices",
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
             Spacer(Modifier.height(6.dp))
             Text(
               text = stats?.statusOnlineNumber ?: uiState.devices.size.toString(),
               style = MaterialTheme.typography.displaySmall,
               color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              softWrap = false,
             )
             Text(
               text = "Tap to manage QoS",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
 
         Surface(
-          modifier = Modifier.weight(1f),
+          onClick = { showSystemInfoDialog = true },
+          modifier = Modifier.weight(1f).fillMaxHeight().testTag("dashboard_wan_uptime_card"),
           shape = MaterialTheme.shapes.medium,
           color = MaterialTheme.colorScheme.surface,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
         ) {
-          Column(modifier = Modifier.padding(14.dp)) {
+          Column(
+            modifier = Modifier.fillMaxSize().padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+          ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Icon(
                 imageVector = Icons.Filled.Router,
@@ -411,22 +444,30 @@ fun DashboardScreen(
                 modifier = Modifier.size(17.dp),
               )
               Spacer(Modifier.width(6.dp))
-              Text("WAN Uptime", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+              Text(
+                text = "WAN Uptime",
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
             Spacer(Modifier.height(6.dp))
             Text(
               text = RouterFormatters.formatUptime(sys?.wanConnectTime ?: "0"),
-              style = MaterialTheme.typography.headlineMedium,
+              style = MaterialTheme.typography.displaySmall,
               color = MaterialTheme.colorScheme.onSurface,
               maxLines = 1,
               softWrap = false,
+              overflow = TextOverflow.Ellipsis,
             )
             Text(
-              text = "${sys?.wanType?.uppercase() ?: "PPPOE"} • ${wanAdv?.wanSpeedCurrent ?: "100"}M",
-              style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              text = "Tap for more",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
               maxLines = 1,
               softWrap = false,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }

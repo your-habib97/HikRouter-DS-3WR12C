@@ -28,11 +28,9 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
@@ -64,10 +62,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
 import com.example.data.model.IntruderAlertRecord
 import com.example.data.model.IntruderAlertStatus
 import com.example.data.repository.IntruderMonitorState
+import com.example.data.repository.PendingNativeCfgRestore
 import com.example.data.repository.RestoreBackupSummary
 import com.example.data.repository.RouterConfigBackupCodec
 import com.example.monitor.IntruderNotificationHelper
@@ -78,7 +76,6 @@ import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanTelemetry
 import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.MonoDataStyle
-import com.example.util.RouterFormatters
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -94,7 +91,6 @@ fun ToolsScreen(
   onClearIntruderAlerts: () -> Unit,
   onNotificationPermissionDenied: () -> Unit,
   onToggleAutoMaintenance: (Boolean) -> Unit,
-  onCheckFirmware: () -> Unit,
   onPollingIntervalChange: (Int) -> Unit,
   onChangePassword: (oldPwd: String, newPwd: String) -> Unit,
   onEditSavedCredentials: () -> Unit,
@@ -102,9 +98,10 @@ fun ToolsScreen(
   onImportConfig: (Uri) -> Unit,
   onConfirmRestoreBackup: () -> Unit,
   onDismissRestorePreview: () -> Unit,
+  onConfirmNativeRestore: () -> Unit,
+  onDismissNativeRestore: () -> Unit,
 ) {
   val context = LocalContext.current
-  val status = uiState.status
   val sysTools = uiState.sysTools
   var showPasswordDialog by remember { mutableStateOf(false) }
 
@@ -152,6 +149,14 @@ fun ToolsScreen(
       summary = summary,
       onDismiss = onDismissRestorePreview,
       onConfirm = onConfirmRestoreBackup,
+    )
+  }
+
+  uiState.pendingNativeRestore?.let { nativePending ->
+    RestoreNativeCfgConfirmDialog(
+      pending = nativePending,
+      onDismiss = onDismissNativeRestore,
+      onConfirm = onConfirmNativeRestore,
     )
   }
 
@@ -369,7 +374,7 @@ fun ToolsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
               Text("Auto Maintenance", style = MaterialTheme.typography.titleMedium)
               Text(
-                text = "Auto-reboots once during 2:00–5:30 AM if traffic < 3 KB/s",
+                text = "Auto-reboots once during 2:00–5:30 AM if traffic < 24 Kbps",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -381,77 +386,6 @@ fun ToolsScreen(
             enabled = !uiState.isSaving,
             modifier = Modifier.testTag("auto_maintenance_switch"),
           )
-        }
-      }
-    }
-
-    // Firmware & System Info Card
-    item {
-      val sysTime = sysTools?.sysTime ?: status?.sysTime
-      val sysInfo = sysTools?.systemInfo ?: status?.systemInfo
-      val firmwareVer =
-        sysTools?.softWare?.softVersion?.ifBlank { sysInfo?.softVersion.orEmpty() }
-          ?: sysInfo?.softVersion.orEmpty()
-      val hasUpdate =
-        sysTools?.hasNewSoftVersion?.hasNewSoftVersion.equals("true", ignoreCase = true) ||
-          status?.hasNewSoftVersion?.hasNewSoftVersion.equals("true", ignoreCase = true)
-      val timeSyncLabel =
-        if (sysTime?.internetState.equals("true", ignoreCase = true)) {
-          "Synced with internet"
-        } else {
-          sysTime?.sysTimeSntpType?.replaceFirstChar { it.uppercase() }.orEmpty().ifBlank { "Manual" }
-        }
-
-      Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
-      ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-              Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-              Spacer(Modifier.width(8.dp))
-              Text("Firmware & System Info", style = MaterialTheme.typography.titleMedium)
-            }
-            FilledTonalButton(
-              onClick = onCheckFirmware,
-              enabled = !uiState.isCheckingFirmware,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-              modifier = Modifier.height(36.dp).testTag("check_firmware_button"),
-            ) {
-              if (uiState.isCheckingFirmware) {
-                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-              } else {
-                Icon(Icons.Filled.Refresh, contentDescription = "Check firmware update", modifier = Modifier.size(15.dp))
-              }
-              Spacer(Modifier.width(4.dp))
-              Text(if (uiState.isCheckingFirmware) "Checking" else "Check", maxLines = 1, softWrap = false)
-            }
-          }
-          Spacer(Modifier.height(6.dp))
-          TelemetryKeyValueRow("Firmware", firmwareVer.ifBlank { "—" })
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          TelemetryKeyValueRow(
-            label = "Firmware Status",
-            value = if (hasUpdate) "Update Available" else "Up to Date",
-            valueColor = if (hasUpdate) AmberUpload else EmeraldOnline,
-          )
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          TelemetryKeyValueRow("Router Clock", sysTime?.sysTimecurrentTime.orEmpty().ifBlank { "—" })
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          TelemetryKeyValueRow(
-            label = "Time Zone",
-            value = RouterFormatters.formatTimeZone(sysTime?.sysTimeZone.orEmpty()),
-          )
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          TelemetryKeyValueRow("Time Sync", timeSyncLabel)
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-          TelemetryKeyValueRow("HikRouter App", "${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})")
         }
       }
     }
@@ -475,7 +409,7 @@ fun ToolsScreen(
             Column {
               Text("Config Backup (.cfg)", style = MaterialTheme.typography.titleMedium)
               Text(
-                text = "Export or restore Wi-Fi, WAN, LAN, MAC filter & icons",
+                text = "Native DS-3WR12C RouterCfm.cfg backup & restore",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -484,8 +418,8 @@ fun ToolsScreen(
 
           Text(
             text =
-              "Saves a portable .cfg snapshot on your device without needing storage permissions. " +
-                "Router admin login password is never included.",
+              "Downloads your router's exact RouterCfm.cfg file or uploads a saved backup to restore " +
+                "(compatible with the router web UI). Restoring will reboot the router.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -793,6 +727,53 @@ private fun RestoreBackupConfirmDialog(
       TextButton(
         onClick = onDismiss,
         modifier = Modifier.height(48.dp).testTag("cancel_restore_cfg_button"),
+      ) {
+        Text("Cancel")
+      }
+    },
+  )
+}
+
+@Composable
+private fun RestoreNativeCfgConfirmDialog(
+  pending: PendingNativeCfgRestore,
+  onDismiss: () -> Unit,
+  onConfirm: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Upload & Restore RouterCfm.cfg?") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+          text = "This will upload the selected firmware backup directly to your router:",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TelemetryKeyValueRow("File", pending.fileName)
+        TelemetryKeyValueRow("Size", pending.sizeLabel)
+        Spacer(Modifier.height(2.dp))
+        Text(
+          text =
+            "All router settings will be replaced and the router will reboot automatically " +
+              "(~40 seconds). Do not turn off the router during restore.",
+          style = MaterialTheme.typography.bodySmall,
+          color = AmberUpload,
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = onConfirm,
+        modifier = Modifier.height(48.dp).testTag("confirm_native_restore_button"),
+      ) {
+        Text("Upload & Reboot")
+      }
+    },
+    dismissButton = {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.height(48.dp).testTag("cancel_native_restore_button"),
       ) {
         Text("Cancel")
       }

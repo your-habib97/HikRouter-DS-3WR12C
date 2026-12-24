@@ -305,7 +305,7 @@ fun CollapsibleGuestWifiCard(
                   }
                 },
                 label = { Text("Guest Limit (Mbps)") },
-                supportingText = { Text("Router receives ${guestShareSpeed} KB/s (${manualMbpsText.toIntOrNull() ?: 0} Mbps)") },
+                supportingText = { Text("= ${(guestShareSpeed.toIntOrNull() ?: 0) * 8} Kbps (${manualMbpsText.toIntOrNull() ?: 0} Mbps)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("guest_manual_mbps_input"),

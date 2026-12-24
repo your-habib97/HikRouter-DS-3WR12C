@@ -248,29 +248,40 @@ class RouterRepository(private val apiClient: RouterApiClient) {
     )
   }
 
-  suspend fun saveWanConfig(basic: WanBasicCfgDto, adv: WanAdvCfgDto): RouterActionResponse {
+  suspend fun saveWanConfig(
+    basic: WanBasicCfgDto,
+    adv: WanAdvCfgDto? = null,
+    lan: LanCfgDto = LanCfgDto(),
+    sysTimeZone: String = "51",
+    autoMaintenanceEn: Boolean = true,
+  ): RouterActionResponse {
     if (_isDemoMode.value) {
-      demoProvider.updateWan(basic, adv)
+      demoProvider.updateWan(basic, adv ?: demoProvider.getWan().wanAdvCfg ?: WanAdvCfgDto())
+      return RouterActionResponse(errCode = 0)
+    }
+    val params = WanPayloadCodec.buildSetWifiRelayFormParams(basic)
+    return apiClient.postForm("/goform/setWifiRelay", params)
+  }
+
+  suspend fun saveWanAdvancedConfig(
+    adv: WanAdvCfgDto,
+    lan: LanCfgDto,
+    sysTimeZone: String = "51",
+    autoMaintenanceEn: Boolean = true,
+  ): RouterActionResponse {
+    if (_isDemoMode.value) {
+      val currentBasic = demoProvider.getWan().wanBasicCfg ?: WanBasicCfgDto()
+      demoProvider.updateWan(currentBasic, adv)
       return RouterActionResponse(errCode = 0)
     }
     val params =
-      mutableMapOf(
-        "module1" to "wanBasicCfg",
-        "wanType" to basic.wanType,
-        "wanPPPoEUser" to basic.wanPPPoEUser,
-        "wanPPPoEPwd" to basic.wanPPPoEPwd,
-        "wanIP" to basic.wanIP,
-        "wanMask" to basic.wanMask,
-        "wanGateway" to basic.wanGateway,
-        "wanDns1" to basic.wanDns1,
-        "wanDns2" to basic.wanDns2,
-        "module2" to "wanAdvCfg",
-        "wanMTU" to adv.wanMTU,
-        "wanSpeed" to adv.wanSpeed,
-        "macClone" to adv.macClone,
-        "macCurrentWan" to adv.macCurrentWan,
+      SysToolsPayloadCodec.buildSetSysToolsFormParams(
+        wanAdv = adv,
+        lan = lan,
+        sysTimeZone = sysTimeZone,
+        autoMaintenanceEn = autoMaintenanceEn,
       )
-    return apiClient.postForm("/goform/setWizard", params)
+    return apiClient.postForm("/goform/setSysTools", params)
   }
 
   suspend fun saveLanConfig(
@@ -406,6 +417,21 @@ class RouterRepository(private val apiClient: RouterApiClient) {
         updatedFilterItems = filterItems,
       )
     return apiClient.postForm("/goform/setNAT", params)
+  }
+
+  suspend fun downloadRouterCfg(): ByteArray {
+    return apiClient.downloadRouterCfg()
+  }
+
+  suspend fun uploadRouterCfg(
+    cfgBytes: ByteArray,
+    fileName: String = "RouterCfm.cfg",
+  ): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.recordDemoLog("POST", "/cgi-bin/UploadCfg", "file=$fileName (${cfgBytes.size} bytes)")
+      return RouterActionResponse(errCode = 100)
+    }
+    return apiClient.uploadRouterCfg(cfgBytes, fileName)
   }
 
   suspend fun rebootRouter(): RouterActionResponse {
