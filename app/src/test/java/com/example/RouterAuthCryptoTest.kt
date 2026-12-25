@@ -502,8 +502,22 @@ class RouterAuthCryptoTest {
 
   @Test
   fun deviceIconTypeMapsAllKeysAndFallsBackToAuto() {
-    assertEquals(9, DeviceIconType.entries.size)
+    assertEquals(37, DeviceIconType.entries.size)
     assertEquals(DeviceIconType.AUTO, DeviceIconType.fromKey("auto"))
+    assertEquals(DeviceIconType.REALME, DeviceIconType.fromKey("realme"))
+    assertEquals(DeviceIconType.OPPO, DeviceIconType.fromKey("oppo"))
+    assertEquals(DeviceIconType.XIAOMI, DeviceIconType.fromKey("xiaomi"))
+    assertEquals(DeviceIconType.APPLE, DeviceIconType.fromKey("apple"))
+    assertEquals(DeviceIconType.HP, DeviceIconType.fromKey("hp"))
+    assertEquals(DeviceIconType.DELL, DeviceIconType.fromKey("dell"))
+    assertEquals(DeviceIconType.MSI, DeviceIconType.fromKey("msi"))
+    assertEquals(DeviceIconType.LG, DeviceIconType.fromKey("lg"))
+    assertEquals(DeviceIconType.TPLINK, DeviceIconType.fromKey("tp_link"))
+    assertEquals(DeviceIconType.TOTOLINK, DeviceIconType.fromKey("totolink"))
+    assertEquals(DeviceIconType.TENDA, DeviceIconType.fromKey("tenda"))
+    assertEquals(DeviceIconType.CUDY, DeviceIconType.fromKey("cudy"))
+    assertEquals(DeviceIconType.ESP32, DeviceIconType.fromKey("esp32"))
+    assertEquals(DeviceIconType.ESP8266, DeviceIconType.fromKey("esp8266"))
     assertEquals(DeviceIconType.PHONE, DeviceIconType.fromKey("phone"))
     assertEquals(DeviceIconType.LAPTOP, DeviceIconType.fromKey("laptop"))
     assertEquals(DeviceIconType.TV, DeviceIconType.fromKey("tv"))
@@ -514,6 +528,52 @@ class RouterAuthCryptoTest {
     assertEquals(DeviceIconType.ROUTER, DeviceIconType.fromKey("router"))
     assertEquals(DeviceIconType.AUTO, DeviceIconType.fromKey(null))
     assertEquals(DeviceIconType.AUTO, DeviceIconType.fromKey("unknown_icon"))
+  }
+
+  @Test
+  fun deviceBrandDetectorMatchesHostnamesOuisAndSearch() {
+    val detector = com.example.ui.components.DeviceBrandDetector
+    assertEquals(
+      DeviceIconType.REALME,
+      detector.resolveBrandOrDevice(DeviceIconType.AUTO, "realme-C25s", "", "00:11:22:33:44:55"),
+    )
+    assertEquals(
+      DeviceIconType.OPPO,
+      detector.resolveBrandOrDevice(DeviceIconType.AUTO, "OPPO-A54", "", "00:11:22:33:44:55"),
+    )
+    assertEquals(
+      DeviceIconType.XIAOMI,
+      detector.resolveBrandOrDevice(DeviceIconType.AUTO, "Redmi-Note-11", "", "00:11:22:33:44:55"),
+    )
+    assertEquals(
+      DeviceIconType.ESP8266,
+      detector.resolveBrandOrDevice(DeviceIconType.AUTO, "ESP_4A2B1C", "", "00:11:22:33:44:55"),
+    )
+    assertEquals(
+      DeviceIconType.ESP32,
+      detector.resolveBrandOrDevice(DeviceIconType.AUTO, "unknown", "", "24:6F:28:11:22:33"),
+    )
+    assertEquals(
+      DeviceIconType.CUDY,
+      detector.resolveBrandOrDevice(DeviceIconType.AUTO, "WR1300", "Cudy Mesh", "00:11:22:33:44:55"),
+    )
+    assertEquals(
+      DeviceIconType.HP,
+      detector.resolveBrandOrDevice(DeviceIconType.AUTO, "HP-Pavilion", "", "00:11:22:33:44:55"),
+    )
+    // Manual selection overrides auto-detection
+    assertEquals(
+      DeviceIconType.TENDA,
+      detector.resolveBrandOrDevice(DeviceIconType.TENDA, "realme-C25s", "", "24:6F:28:11:22:33"),
+    )
+    // Search aliases match cleanly
+    assertTrue(detector.filterIconTypes("redmi").contains(DeviceIconType.XIAOMI))
+    assertTrue(detector.filterIconTypes("tplink").contains(DeviceIconType.TPLINK))
+    assertTrue(detector.filterIconTypes("mac").contains(DeviceIconType.APPLE))
+    assertEquals(
+      listOf(DeviceIconType.ESP32, DeviceIconType.ESP8266),
+      detector.filterIconTypes("esp"),
+    )
   }
 
   @Test
@@ -533,7 +593,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v30",
+        appVersion = "v31",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -557,7 +617,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v30", decoded.appVersion)
+    assertEquals("v31", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 

@@ -49,16 +49,55 @@ enum class ThroughputAnimationStyle(
 enum class DeviceIconType(
   val storageKey: String,
   val label: String,
+  val searchAliases: List<String> = emptyList(),
 ) {
-  AUTO("auto", "Auto"),
-  PHONE("phone", "Phone"),
-  LAPTOP("laptop", "Laptop"),
-  TV("tv", "TV"),
-  CAMERA("camera", "Camera"),
-  TABLET("tablet", "Tablet"),
-  DESKTOP("desktop", "Desktop"),
-  CONSOLE("console", "Console"),
-  ROUTER("router", "Router");
+  AUTO("auto", "Auto", listOf("default", "smart", "detect", "reset")),
+
+  // Phone brands
+  REALME("realme", "Realme", listOf("rmx", "narzo", "phone", "mobile")),
+  OPPO("oppo", "Oppo", listOf("cph", "reno", "findx", "phone", "mobile")),
+  XIAOMI("xiaomi", "Xiaomi", listOf("mi", "redmi", "poco", "phone", "mobile")),
+  VIVO("vivo", "Vivo", listOf("iqoo", "phone", "mobile")),
+  HUAWEI("huawei", "Huawei", listOf("honor", "mate", "nova", "phone", "mobile")),
+  SAMSUNG("samsung", "Samsung", listOf("galaxy", "sm-", "phone", "mobile", "tv")),
+  ONEPLUS("oneplus", "OnePlus", listOf("nord", "1+", "phone", "mobile")),
+  INFINIX("infinix", "Infinix", listOf("hot", "phone", "mobile")),
+  TECNO("tecno", "Tecno", listOf("spark", "camon", "pova", "phone", "mobile")),
+  LENOVO("lenovo", "Lenovo", listOf("thinkpad", "ideapad", "legion", "laptop", "phone")),
+  ASUS("asus", "ASUS", listOf("zenfone", "rog", "vivobook", "zenbook", "laptop", "router")),
+  ACER("acer", "Acer", listOf("aspire", "predator", "nitro", "laptop")),
+  ALCATEL("alcatel", "Alcatel", listOf("tcl", "phone", "mobile")),
+  ZTE("zte", "ZTE", listOf("nubia", "blade", "phone", "router")),
+  HTC("htc", "HTC", listOf("desire", "phone", "mobile")),
+  MOTOROLA("motorola", "Motorola", listOf("moto", "phone", "mobile")),
+  NOKIA("nokia", "Nokia", listOf("hmd", "phone", "mobile")),
+
+  // Popular PC & laptop brands
+  APPLE("apple", "Apple", listOf("iphone", "ipad", "macbook", "imac", "mac", "airpods", "ios")),
+  HP("hp", "HP", listOf("hewlett", "pavilion", "envy", "elitebook", "probook", "omen", "laptop", "pc")),
+  DELL("dell", "Dell", listOf("inspiron", "xps", "latitude", "vostro", "alienware", "laptop", "pc")),
+  MSI("msi", "MSI", listOf("microstar", "katana", "stealth", "gaming", "laptop", "pc")),
+  LG("lg", "LG", listOf("gram", "webos", "tv", "monitor", "laptop")),
+
+  // Routers
+  TPLINK("tp_link", "TP-Link", listOf("tplink", "tp-link", "archer", "deco", "tapo", "router")),
+  TOTOLINK("totolink", "Totolink", listOf("toto", "link", "router", "ap", "repeater")),
+  TENDA("tenda", "Tenda", listOf("nova", "router", "ap", "repeater")),
+  CUDY("cudy", "Cudy", listOf("router", "mesh", "wr1200", "wr1300", "wr3000")),
+
+  // IoT & microcontrollers
+  ESP32("esp32", "ESP32", listOf("esp", "esp-32", "espressif", "wroom", "wrover", "iot", "mcu")),
+  ESP8266("esp8266", "ESP8266", listOf("esp", "esp-8266", "nodemcu", "wemos", "d1mini", "iot", "mcu")),
+
+  // Generic device types (legacy keys preserved)
+  PHONE("phone", "Phone", listOf("mobile", "android", "smartphone")),
+  LAPTOP("laptop", "Laptop", listOf("notebook", "ultrabook", "pc", "computer")),
+  TV("tv", "TV", listOf("smarttv", "roku", "bravia", "chromecast", "androidtv")),
+  CAMERA("camera", "Camera", listOf("cam", "ipc", "cctv", "hikvision", "ezviz", "dahua")),
+  TABLET("tablet", "Tablet", listOf("tab", "pad", "ipad")),
+  DESKTOP("desktop", "Desktop", listOf("pc", "computer", "workstation", "tower")),
+  CONSOLE("console", "Console", listOf("ps4", "ps5", "playstation", "xbox", "nintendo", "switch")),
+  ROUTER("router", "Router", listOf("gateway", "repeater", "extender", "ap", "mesh", "modem"));
 
   companion object {
     fun fromKey(raw: String?): DeviceIconType {

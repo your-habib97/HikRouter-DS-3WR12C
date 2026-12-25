@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -73,6 +74,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +90,10 @@ import com.example.data.model.SeenDeviceRecord
 import com.example.data.prefs.DeviceIconType
 import com.example.ui.DeviceFilter
 import com.example.ui.RouterUiState
+import com.example.ui.components.DeviceBrandBadge
+import com.example.ui.components.DeviceBrandDetector
+import com.example.ui.components.DeviceBrandPickerDialog
+import com.example.ui.components.fallbackLegacyIcon
 import com.example.ui.theme.AmberUpload
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanTelemetry
@@ -93,6 +101,14 @@ import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.MonoDataStyle
 import com.example.util.RouterFormatters
 import com.example.util.SpeedCapUnit
+
+private data class IconPickerTarget(
+  val mac: String,
+  val displayName: String,
+) {
+  val normalizedMac: String
+    get() = mac.trim().lowercase()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -112,7 +128,7 @@ fun DevicesScreen(
   onBlockAlert: (IntruderAlertRecord) -> Unit,
 ) {
   var expandedDeviceMac by remember { mutableStateOf<String?>(null) }
-  var iconPickerTarget by remember { mutableStateOf<MacFilterItemDto?>(null) }
+  var iconPickerTarget by remember { mutableStateOf<IconPickerTarget?>(null) }
   var searchExpanded by remember { mutableStateOf(false) }
   var showAddBlacklistDialog by remember { mutableStateOf(false) }
   var showAddWhitelistDialog by remember { mutableStateOf(false) }
@@ -645,7 +661,9 @@ fun DevicesScreen(
               isLocalhost = isLocalhost,
               isOnline = isOnline,
               isSaving = uiState.isSaving,
-              onEditIcon = { iconPickerTarget = item },
+              onEditIcon = {
+                iconPickerTarget = IconPickerTarget(item.mac, item.displayName)
+              },
               onRemove = { pendingWhitelistRemove = item },
             )
           }
@@ -657,7 +675,9 @@ fun DevicesScreen(
               item = item,
               customIcon = customIcon,
               isSaving = uiState.isSaving,
-              onEditIcon = { iconPickerTarget = item },
+              onEditIcon = {
+                iconPickerTarget = IconPickerTarget(item.mac, item.displayName)
+              },
               onUnblock = { onUnblockBlacklisted(item) },
             )
           }
@@ -677,8 +697,8 @@ fun DevicesScreen(
             onToggleExpand = {
               expandedDeviceMac = if (isExpanded) null else device.qosListMac
             },
-            onSelectIcon = { iconType ->
-              onSetDeviceIcon(device.qosListMac, iconType)
+            onEditIcon = {
+              iconPickerTarget = IconPickerTarget(device.qosListMac, device.displayName)
             },
             onSave = { remark, downLimit, upLimit, allow ->
               onSaveDeviceQos(device, remark, downLimit, upLimit, allow)
@@ -692,7 +712,7 @@ fun DevicesScreen(
 
   iconPickerTarget?.let { target ->
     val currentIcon = uiState.deviceIcons[target.normalizedMac] ?: DeviceIconType.AUTO
-    DeviceIconPickerDialog(
+    DeviceBrandPickerDialog(
       deviceName = target.displayName,
       selectedIcon = currentIcon,
       onDismiss = { iconPickerTarget = null },
@@ -779,9 +799,13 @@ private fun BlacklistedMacCard(
   onEditIcon: () -> Unit,
   onUnblock: () -> Unit,
 ) {
-  val cardIcon =
-    if (customIcon != DeviceIconType.AUTO) deviceIconVector(customIcon)
-    else Icons.Filled.Block
+  val detectedBrand =
+    DeviceBrandDetector.resolveBrandOrDevice(
+      customIcon = customIcon,
+      hostname = item.hostname,
+      remark = item.remark,
+      mac = item.mac,
+    )
   Surface(
     modifier = Modifier.fillMaxWidth().testTag("blacklist_card_${item.normalizedMac}"),
     shape = MaterialTheme.shapes.medium,
@@ -792,20 +816,25 @@ private fun BlacklistedMacCard(
       modifier = Modifier.fillMaxWidth().padding(14.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Surface(
-        onClick = onEditIcon,
-        shape = RoundedCornerShape(12.dp),
-        color = CoralAlert.copy(alpha = 0.14f),
-        modifier = Modifier.size(48.dp).testTag("blacklist_icon_${item.normalizedMac}"),
+      Box(
+        modifier =
+          Modifier
+            .size(48.dp)
+            .clickable(role = Role.Button, onClick = onEditIcon)
+            .semantics { contentDescription = "Change logo for ${item.displayName}" }
+            .testTag("blacklist_icon_${item.normalizedMac}"),
+        contentAlignment = Alignment.Center,
       ) {
-        Icon(
-          imageVector = cardIcon,
-          contentDescription = "Change icon for ${item.displayName}",
-          tint = CoralAlert,
-          modifier = Modifier.padding(12.dp),
+        DeviceBrandBadge(
+          iconType = detectedBrand ?: DeviceIconType.AUTO,
+          size = 42.dp,
+          genericTint = CoralAlert,
+          fallbackVector = if (detectedBrand == null) Icons.Filled.Block else null,
+          fallbackTint = CoralAlert,
+          isBlockedOverlay = detectedBrand != null,
         )
       }
-      Spacer(Modifier.width(10.dp))
+      Spacer(Modifier.width(8.dp))
       Column(modifier = Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
@@ -860,9 +889,13 @@ private fun WhitelistedMacCard(
   onEditIcon: () -> Unit,
   onRemove: () -> Unit,
 ) {
-  val cardIcon =
-    if (customIcon != DeviceIconType.AUTO) deviceIconVector(customIcon)
-    else Icons.Filled.VerifiedUser
+  val detectedBrand =
+    DeviceBrandDetector.resolveBrandOrDevice(
+      customIcon = customIcon,
+      hostname = item.hostname,
+      remark = item.remark,
+      mac = item.mac,
+    )
   Surface(
     modifier = Modifier.fillMaxWidth().testTag("whitelist_card_${item.normalizedMac}"),
     shape = MaterialTheme.shapes.medium,
@@ -878,20 +911,24 @@ private fun WhitelistedMacCard(
       modifier = Modifier.fillMaxWidth().padding(14.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Surface(
-        onClick = onEditIcon,
-        shape = RoundedCornerShape(12.dp),
-        color = EmeraldOnline.copy(alpha = 0.14f),
-        modifier = Modifier.size(48.dp).testTag("whitelist_icon_${item.normalizedMac}"),
+      Box(
+        modifier =
+          Modifier
+            .size(48.dp)
+            .clickable(role = Role.Button, onClick = onEditIcon)
+            .semantics { contentDescription = "Change logo for ${item.displayName}" }
+            .testTag("whitelist_icon_${item.normalizedMac}"),
+        contentAlignment = Alignment.Center,
       ) {
-        Icon(
-          imageVector = cardIcon,
-          contentDescription = "Change icon for ${item.displayName}",
-          tint = EmeraldOnline,
-          modifier = Modifier.padding(12.dp),
+        DeviceBrandBadge(
+          iconType = detectedBrand ?: DeviceIconType.AUTO,
+          size = 42.dp,
+          genericTint = EmeraldOnline,
+          fallbackVector = if (detectedBrand == null) Icons.Filled.VerifiedUser else null,
+          fallbackTint = EmeraldOnline,
         )
       }
-      Spacer(Modifier.width(10.dp))
+      Spacer(Modifier.width(8.dp))
       Column(modifier = Modifier.weight(1f)) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -960,7 +997,7 @@ private fun DeviceRowCard(
   isWhitelistMode: Boolean,
   isSaving: Boolean,
   onToggleExpand: () -> Unit,
-  onSelectIcon: (DeviceIconType) -> Unit,
+  onEditIcon: () -> Unit,
   onSave: (remark: String, downLimitKbps: String, upLimitKbps: String, allowAccess: Boolean) -> Unit,
 ) {
   val isBlocked = device.isBlocked
@@ -979,14 +1016,15 @@ private fun DeviceRowCard(
       else -> CyanTelemetry
     }
 
-  val icon =
-    resolveOnlineDeviceIcon(
-      customIcon = customIcon,
-      isBlocked = isBlocked,
-      isWired = device.isWired,
-      hostname = device.qosListHostname,
-      remark = device.qosListRemark,
-    )
+  val detectedBrand =
+    remember(customIcon, device.qosListHostname, device.qosListRemark, device.qosListMac) {
+      DeviceBrandDetector.resolveBrandOrDevice(
+        customIcon = customIcon,
+        hostname = device.qosListHostname,
+        remark = device.qosListRemark,
+        mac = device.qosListMac,
+      )
+    }
 
   val chevronRotation by
     animateFloatAsState(
@@ -1025,19 +1063,37 @@ private fun DeviceRowCard(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = bandColor.copy(alpha = 0.14f),
-            modifier = Modifier.size(42.dp),
+          // Reserve a steady 48dp slot so expanding never shifts text sideways.
+          Box(
+            modifier =
+              Modifier
+                .size(48.dp)
+                .then(
+                  if (isExpanded) {
+                    Modifier
+                      .clickable(role = Role.Button, onClick = onEditIcon)
+                      .semantics {
+                        contentDescription = "Change logo for ${device.displayName}"
+                      }
+                      .testTag("device_expanded_icon_button_${device.qosListMac}")
+                  } else {
+                    Modifier
+                  },
+                ),
+            contentAlignment = Alignment.Center,
           ) {
-            Icon(
-              imageVector = icon,
-              contentDescription = device.displayName,
-              tint = bandColor,
-              modifier = Modifier.padding(9.dp),
+            DeviceBrandBadge(
+              iconType = detectedBrand ?: DeviceIconType.AUTO,
+              size = 42.dp,
+              genericTint = bandColor,
+              fallbackVector =
+                if (detectedBrand == null) fallbackLegacyIcon(isBlocked, device.isWired) else null,
+              fallbackTint = bandColor,
+              isBlockedOverlay = isBlocked && detectedBrand != null,
+              showEditHint = isExpanded,
             )
           }
-          Spacer(Modifier.width(12.dp))
+          Spacer(Modifier.width(10.dp))
           Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Text(
@@ -1155,10 +1211,8 @@ private fun DeviceRowCard(
       ) {
         DeviceInlineQosEditor(
           device = device,
-          selectedIcon = customIcon,
           isWhitelistMode = isWhitelistMode,
           isSaving = isSaving,
-          onSelectIcon = onSelectIcon,
           onCancel = onToggleExpand,
           onSave = onSave,
         )
@@ -1170,10 +1224,8 @@ private fun DeviceRowCard(
 @Composable
 private fun DeviceInlineQosEditor(
   device: OnlineDeviceDto,
-  selectedIcon: DeviceIconType,
   isWhitelistMode: Boolean,
   isSaving: Boolean,
-  onSelectIcon: (DeviceIconType) -> Unit,
   onCancel: () -> Unit,
   onSave: (remark: String, downLimitKbps: String, upLimitKbps: String, allowAccess: Boolean) -> Unit,
 ) {
@@ -1214,30 +1266,6 @@ private fun DeviceInlineQosEditor(
       singleLine = true,
       modifier = Modifier.fillMaxWidth().testTag("device_remark_input"),
     )
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Text("Device Icon", style = MaterialTheme.typography.labelLarge)
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        DeviceIconType.entries.forEach { iconType ->
-          FilterChip(
-            selected = selectedIcon == iconType,
-            onClick = { onSelectIcon(iconType) },
-            leadingIcon = {
-              Icon(
-                imageVector = deviceIconVector(iconType),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-            },
-            label = { Text(iconType.label, maxLines = 1, softWrap = false) },
-            modifier = Modifier.testTag("device_icon_chip_${iconType.storageKey}"),
-          )
-        }
-      }
-    }
 
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -1566,140 +1594,3 @@ private fun AddMacFilterDialog(
     },
   )
 }
-
-private fun deviceIconVector(iconType: DeviceIconType): ImageVector {
-  return when (iconType) {
-    DeviceIconType.AUTO -> Icons.Filled.AutoAwesome
-    DeviceIconType.PHONE -> Icons.Filled.Smartphone
-    DeviceIconType.LAPTOP -> Icons.Filled.Laptop
-    DeviceIconType.TV -> Icons.Filled.Tv
-    DeviceIconType.CAMERA -> Icons.Filled.Videocam
-    DeviceIconType.TABLET -> Icons.Filled.Tablet
-    DeviceIconType.DESKTOP -> Icons.Filled.Computer
-    DeviceIconType.CONSOLE -> Icons.Filled.SportsEsports
-    DeviceIconType.ROUTER -> Icons.Filled.Router
-  }
-}
-
-private fun resolveOnlineDeviceIcon(
-  customIcon: DeviceIconType,
-  isBlocked: Boolean,
-  isWired: Boolean,
-  hostname: String,
-  remark: String,
-): ImageVector {
-  if (customIcon != DeviceIconType.AUTO) {
-    return deviceIconVector(customIcon)
-  }
-  if (isBlocked) return Icons.Filled.Block
-  if (isWired) return Icons.Filled.Cable
-  val combined = "$hostname $remark".lowercase()
-  return when {
-    combined.contains("cam") || combined.contains("ipc") || combined.contains("cctv") ->
-      Icons.Filled.Videocam
-    combined.contains("laptop") || combined.contains("macbook") || combined.contains("notebook") ->
-      Icons.Filled.Laptop
-    combined.contains("tablet") || combined.contains("ipad") -> Icons.Filled.Tablet
-    combined.contains("tv") || combined.contains("roku") || combined.contains("bravia") ->
-      Icons.Filled.Tv
-    combined.contains("ps4") ||
-      combined.contains("ps5") ||
-      combined.contains("xbox") ||
-      combined.contains("nintendo") ||
-      combined.contains("switch") -> Icons.Filled.SportsEsports
-    else -> Icons.Filled.Smartphone
-  }
-}
-
-@Composable
-private fun DeviceIconPickerDialog(
-  deviceName: String,
-  selectedIcon: DeviceIconType,
-  onDismiss: () -> Unit,
-  onSelectIcon: (DeviceIconType) -> Unit,
-) {
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = {
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("Choose Device Icon")
-        Text(
-          text = deviceName,
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-      }
-    },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DeviceIconType.entries.chunked(3).forEach { rowItems ->
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            rowItems.forEach { iconType ->
-              val isSelected = iconType == selectedIcon
-              Surface(
-                onClick = { onSelectIcon(iconType) },
-                shape = RoundedCornerShape(12.dp),
-                color =
-                  if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                  else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                border =
-                  BorderStroke(
-                    width = if (isSelected) 1.5.dp else 1.dp,
-                    color =
-                      if (isSelected) MaterialTheme.colorScheme.primary
-                      else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                  ),
-                modifier =
-                  Modifier
-                    .weight(1f)
-                    .height(68.dp)
-                    .testTag("icon_picker_option_${iconType.storageKey}"),
-              ) {
-                Column(
-                  modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp),
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  verticalArrangement = Arrangement.Center,
-                ) {
-                  Icon(
-                    imageVector = deviceIconVector(iconType),
-                    contentDescription = null,
-                    tint =
-                      if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                      else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                  )
-                  Spacer(Modifier.height(4.dp))
-                  Text(
-                    text = iconType.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color =
-                      if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                      else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    confirmButton = {},
-    dismissButton = {
-      TextButton(
-        onClick = onDismiss,
-        modifier = Modifier.height(48.dp).testTag("icon_picker_cancel_button"),
-      ) {
-        Text("Cancel")
-      }
-    },
-  )
-}
-
