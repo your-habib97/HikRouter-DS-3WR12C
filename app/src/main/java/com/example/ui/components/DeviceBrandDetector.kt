@@ -167,6 +167,9 @@ object DeviceBrandDetector {
     ) {
       return DeviceIconType.TECNO
     }
+    if (tokens.any { it == "itel" } || combined.contains("itel-") || combined.contains("itel_")) {
+      return DeviceIconType.ITEL
+    }
     if (combined.contains("motorola") || tokens.any { it == "moto" }) {
       return DeviceIconType.MOTOROLA
     }

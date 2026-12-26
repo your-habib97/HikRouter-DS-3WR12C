@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -72,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -1029,7 +1035,48 @@ private fun DeviceRowCard(
   val chevronRotation by
     animateFloatAsState(
       targetValue = if (isExpanded) 180f else 0f,
+      animationSpec =
+        spring(
+          dampingRatio = Spring.DampingRatioLowBouncy,
+          stiffness = Spring.StiffnessMediumLow,
+        ),
       label = "device_expand_chevron",
+    )
+
+  val badgeScale by
+    animateFloatAsState(
+      targetValue = if (isExpanded) 1.05f else 1f,
+      animationSpec =
+        spring(
+          dampingRatio = Spring.DampingRatioMediumBouncy,
+          stiffness = Spring.StiffnessMediumLow,
+        ),
+      label = "device_badge_scale",
+    )
+
+  val targetBorderColor =
+    when {
+      isBlocked -> CoralAlert.copy(alpha = if (isExpanded) 0.78f else 0.45f)
+      isExpanded -> MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+      else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+    }
+  val borderColor by
+    animateColorAsState(
+      targetValue = targetBorderColor,
+      animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+      label = "device_border_color",
+    )
+  val borderWidth by
+    animateDpAsState(
+      targetValue = if (isExpanded) 1.5.dp else 1.dp,
+      animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+      label = "device_border_width",
+    )
+  val cardElevation by
+    animateDpAsState(
+      targetValue = if (isExpanded) 3.dp else 0.dp,
+      animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+      label = "device_card_elevation",
     )
 
   val limitText = RouterFormatters.formatLimitLabel(device.qosListDownLimit)
@@ -1040,16 +1087,8 @@ private fun DeviceRowCard(
     modifier = Modifier.fillMaxWidth().testTag("device_card_${device.qosListMac}"),
     shape = MaterialTheme.shapes.medium,
     color = MaterialTheme.colorScheme.surface,
-    border =
-      BorderStroke(
-        width = if (isExpanded) 1.5.dp else 1.dp,
-        color =
-          when {
-            isBlocked -> CoralAlert.copy(alpha = if (isExpanded) 0.75f else 0.45f)
-            isExpanded -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-          },
-      ),
+    tonalElevation = cardElevation,
+    border = BorderStroke(width = borderWidth, color = borderColor),
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
       Column(
@@ -1084,6 +1123,7 @@ private fun DeviceRowCard(
           ) {
             DeviceBrandBadge(
               iconType = detectedBrand ?: DeviceIconType.AUTO,
+              modifier = Modifier.scale(badgeScale),
               size = 42.dp,
               genericTint = bandColor,
               fallbackVector =
@@ -1206,8 +1246,24 @@ private fun DeviceRowCard(
 
       AnimatedVisibility(
         visible = isExpanded,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
+        enter =
+          expandVertically(
+            animationSpec =
+              spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+              ),
+            expandFrom = Alignment.Top,
+          ) + fadeIn(animationSpec = tween(durationMillis = 220)),
+        exit =
+          shrinkVertically(
+            animationSpec =
+              spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+              ),
+            shrinkTowards = Alignment.Top,
+          ) + fadeOut(animationSpec = tween(durationMillis = 150)),
       ) {
         DeviceInlineQosEditor(
           device = device,

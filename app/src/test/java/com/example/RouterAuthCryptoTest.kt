@@ -502,11 +502,12 @@ class RouterAuthCryptoTest {
 
   @Test
   fun deviceIconTypeMapsAllKeysAndFallsBackToAuto() {
-    assertEquals(37, DeviceIconType.entries.size)
+    assertEquals(38, DeviceIconType.entries.size)
     assertEquals(DeviceIconType.AUTO, DeviceIconType.fromKey("auto"))
     assertEquals(DeviceIconType.REALME, DeviceIconType.fromKey("realme"))
     assertEquals(DeviceIconType.OPPO, DeviceIconType.fromKey("oppo"))
     assertEquals(DeviceIconType.XIAOMI, DeviceIconType.fromKey("xiaomi"))
+    assertEquals(DeviceIconType.ITEL, DeviceIconType.fromKey("itel"))
     assertEquals(DeviceIconType.APPLE, DeviceIconType.fromKey("apple"))
     assertEquals(DeviceIconType.HP, DeviceIconType.fromKey("hp"))
     assertEquals(DeviceIconType.DELL, DeviceIconType.fromKey("dell"))
@@ -544,6 +545,10 @@ class RouterAuthCryptoTest {
     assertEquals(
       DeviceIconType.XIAOMI,
       detector.resolveBrandOrDevice(DeviceIconType.AUTO, "Redmi-Note-11", "", "00:11:22:33:44:55"),
+    )
+    assertEquals(
+      DeviceIconType.ITEL,
+      detector.resolveBrandOrDevice(DeviceIconType.AUTO, "itel-A60", "", "00:11:22:33:44:55"),
     )
     assertEquals(
       DeviceIconType.ESP8266,
@@ -593,7 +598,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v31",
+        appVersion = "v33",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -617,7 +622,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v31", decoded.appVersion)
+    assertEquals("v33", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 

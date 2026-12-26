@@ -1,12 +1,16 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -49,12 +53,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.prefs.DeviceIconType
 import com.example.ui.theme.CoralAlert
 
@@ -62,7 +69,6 @@ import com.example.ui.theme.CoralAlert
 private val RealmeYellow = Color(0xFFFFC915)
 private val RealmeInk = Color(0xFF141414)
 private val OppoGreen = Color(0xFF008B46)
-private val XiaomiOrange = Color(0xFFFF6900)
 private val VivoBlue = Color(0xFF415FFF)
 private val HuaweiRed = Color(0xFFCF0A2C)
 private val SamsungBlue = Color(0xFF1428A0)
@@ -82,12 +88,11 @@ private val HpBlue = Color(0xFF0096D6)
 private val DellBlue = Color(0xFF007DB8)
 private val MsiRed = Color(0xFFD90429)
 private val LgMagenta = Color(0xFFA50034)
-private val TpLinkTeal = Color(0xFF00A8B5)
-private val TotolinkBlue = Color(0xFF0072BC)
 private val TendaOrange = Color(0xFFF26522)
-private val CudyBlue = Color(0xFF0057FF)
 private val Esp32Teal = Color(0xFF0F766E)
-private val Esp8266Indigo = Color(0xFF3730A3)
+private val ItelRed = Color(0xFFFE0000)
+private val XiaomiOrangeBg = Color(0xFFFF6900)
+private val CudyCobaltBg = Color(0xFF0389FF)
 
 /**
  * Returns the standard Material icon for generic (non-brand) [DeviceIconType] values.
@@ -150,7 +155,7 @@ fun DeviceBrandBadge(
         DeviceIconType.OPPO ->
           WordmarkBadge(bg = OppoGreen, text = "oppo", fg = Color.White, fontSizeSp = 11.5f, size = size, cornerRadius = cornerRadius, bold = true, letterSpacingSp = 0.2f)
         DeviceIconType.XIAOMI ->
-          XiaomiBadge(size = size, cornerRadius = cornerRadius)
+          DrawableBrandBadge(drawableRes = R.drawable.ic_brand_xiaomi, bg = XiaomiOrangeBg, cornerRadius = cornerRadius)
         DeviceIconType.VIVO ->
           WordmarkBadge(bg = VivoBlue, text = "vivo", fg = Color.White, fontSizeSp = 12f, size = size, cornerRadius = cornerRadius, bold = true)
         DeviceIconType.HUAWEI ->
@@ -163,6 +168,8 @@ fun DeviceBrandBadge(
           WordmarkBadge(bg = InfinixBg, text = "Infinix", fg = InfinixAccent, fontSizeSp = 9.3f, size = size, cornerRadius = cornerRadius, bold = true, borderColor = InfinixAccent.copy(alpha = 0.45f))
         DeviceIconType.TECNO ->
           WordmarkBadge(bg = TecnoBlue, text = "TECNO", fg = Color.White, fontSizeSp = 8.4f, size = size, cornerRadius = cornerRadius, bold = true, letterSpacingSp = 0.3f)
+        DeviceIconType.ITEL ->
+          DrawableBrandBadge(drawableRes = R.drawable.ic_brand_itel, bg = ItelRed, cornerRadius = cornerRadius)
         DeviceIconType.LENOVO ->
           WordmarkBadge(bg = LenovoRed, text = "Lenovo", fg = Color.White, fontSizeSp = 9.2f, size = size, cornerRadius = cornerRadius, bold = true)
         DeviceIconType.ASUS ->
@@ -190,17 +197,32 @@ fun DeviceBrandBadge(
         DeviceIconType.LG ->
           CircleWordmarkBadge(bg = LgMagenta, text = "LG", fontSizeSp = 11.5f, size = size, cornerRadius = cornerRadius, italic = false)
         DeviceIconType.TPLINK ->
-          StackedWordmarkBadge(bg = TpLinkTeal, top = "tp-", bottom = "link", topSp = 9.5f, bottomSp = 9.5f, size = size, cornerRadius = cornerRadius)
+          DrawableBrandBadge(
+            drawableRes = R.drawable.ic_brand_tp_link,
+            bg = Color.White,
+            cornerRadius = cornerRadius,
+            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+          )
         DeviceIconType.TOTOLINK ->
-          StackedWordmarkBadge(bg = TotolinkBlue, top = "TOTO", bottom = "LINK", topSp = 8.2f, bottomSp = 8.2f, size = size, cornerRadius = cornerRadius)
+          DrawableBrandBadge(
+            drawableRes = R.drawable.ic_brand_totolink,
+            bg = Color.White,
+            cornerRadius = cornerRadius,
+            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+          )
         DeviceIconType.TENDA ->
           WordmarkBadge(bg = TendaOrange, text = "Tenda", fg = Color.White, fontSizeSp = 10f, size = size, cornerRadius = cornerRadius, bold = true)
         DeviceIconType.CUDY ->
-          WordmarkBadge(bg = CudyBlue, text = "cudy", fg = Color.White, fontSizeSp = 11.5f, size = size, cornerRadius = cornerRadius, bold = true)
+          DrawableBrandBadge(drawableRes = R.drawable.ic_brand_cudy, bg = CudyCobaltBg, cornerRadius = cornerRadius)
         DeviceIconType.ESP32 ->
           EspChipBadge(bg = Esp32Teal, chipLabel = "32", size = size, cornerRadius = cornerRadius)
         DeviceIconType.ESP8266 ->
-          EspChipBadge(bg = Esp8266Indigo, chipLabel = "8266", size = size, cornerRadius = cornerRadius)
+          DrawableBrandBadge(
+            drawableRes = R.drawable.ic_brand_esp8266,
+            bg = Color.White,
+            cornerRadius = cornerRadius,
+            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
+          )
         // Generic device icons
         DeviceIconType.AUTO,
         DeviceIconType.PHONE,
@@ -231,8 +253,16 @@ fun DeviceBrandBadge(
     // Small blocked indicator dot when a custom brand badge is shown on a blocked device.
     AnimatedVisibility(
       visible = isBlockedOverlay && !showEditHint,
-      enter = fadeIn() + scaleIn(),
-      exit = fadeOut() + scaleOut(),
+      enter =
+        fadeIn(tween(180)) +
+          scaleIn(
+            animationSpec =
+              spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+              ),
+          ),
+      exit = fadeOut(tween(140)) + scaleOut(tween(140)),
       modifier = Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp),
     ) {
       Box(
@@ -256,8 +286,16 @@ fun DeviceBrandBadge(
     // Small edit pencil hint shown when a device card is expanded so users know the badge is tappable.
     AnimatedVisibility(
       visible = showEditHint,
-      enter = fadeIn() + scaleIn(),
-      exit = fadeOut() + scaleOut(),
+      enter =
+        fadeIn(tween(180)) +
+          scaleIn(
+            animationSpec =
+              spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+              ),
+          ),
+      exit = fadeOut(tween(130)) + scaleOut(tween(130)),
       modifier = Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 4.dp),
     ) {
       Box(
@@ -317,46 +355,24 @@ private fun WordmarkBadge(
 }
 
 @Composable
-private fun StackedWordmarkBadge(
+private fun DrawableBrandBadge(
+  drawableRes: Int,
   bg: Color,
-  top: String,
-  bottom: String,
-  topSp: Float,
-  bottomSp: Float,
-  size: Dp,
   cornerRadius: Dp,
+  borderColor: Color = Color.White.copy(alpha = 0.16f),
 ) {
-  val scale = size.value / 42f
   Surface(
     shape = RoundedCornerShape(cornerRadius),
     color = bg,
-    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+    border = BorderStroke(1.dp, borderColor),
     modifier = Modifier.fillMaxSize(),
   ) {
-    Column(
+    Image(
+      painter = painterResource(id = drawableRes),
+      contentDescription = null,
+      contentScale = ContentScale.Crop,
       modifier = Modifier.fillMaxSize(),
-      verticalArrangement = Arrangement.Center,
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Text(
-        text = top,
-        color = Color.White,
-        fontSize = (topSp * scale).sp,
-        lineHeight = (topSp * scale * 1.05f).sp,
-        fontWeight = FontWeight.ExtraBold,
-        maxLines = 1,
-        softWrap = false,
-      )
-      Text(
-        text = bottom,
-        color = Color.White.copy(alpha = 0.95f),
-        fontSize = (bottomSp * scale).sp,
-        lineHeight = (bottomSp * scale * 1.05f).sp,
-        fontWeight = FontWeight.ExtraBold,
-        maxLines = 1,
-        softWrap = false,
-      )
-    }
+    )
   }
 }
 
@@ -394,66 +410,6 @@ private fun CircleWordmarkBadge(
           softWrap = false,
         )
       }
-    }
-  }
-}
-
-@Composable
-private fun XiaomiBadge(size: Dp, cornerRadius: Dp) {
-  Surface(
-    shape = RoundedCornerShape(cornerRadius),
-    color = XiaomiOrange,
-    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-    modifier = Modifier.fillMaxSize(),
-  ) {
-    Canvas(modifier = Modifier.fillMaxSize().padding((size.value * 0.2f).dp)) {
-      val w = this.size.width
-      val h = this.size.height
-      val stroke = w * 0.145f
-      // "m" left bar + rounded arch + middle bar
-      drawLine(
-        color = Color.White,
-        start = Offset(stroke * 0.5f, h),
-        end = Offset(stroke * 0.5f, h * 0.14f),
-        strokeWidth = stroke,
-        cap = StrokeCap.Butt,
-      )
-      drawLine(
-        color = Color.White,
-        start = Offset(stroke * 0.2f, stroke * 0.5f),
-        end = Offset(w * 0.50f, stroke * 0.5f),
-        strokeWidth = stroke,
-        cap = StrokeCap.Butt,
-      )
-      drawArc(
-        color = Color.White,
-        startAngle = 270f,
-        sweepAngle = 90f,
-        useCenter = false,
-        topLeft = Offset(w * 0.34f, stroke * 0.5f),
-        size = Size(w * 0.30f, h * 0.42f),
-        style = Stroke(width = stroke),
-      )
-      drawLine(
-        color = Color.White,
-        start = Offset(w * 0.64f, h * 0.25f),
-        end = Offset(w * 0.64f, h),
-        strokeWidth = stroke,
-      )
-      // inner leg of "m"
-      drawLine(
-        color = Color.White,
-        start = Offset(w * 0.36f, h),
-        end = Offset(w * 0.36f, h * 0.42f),
-        strokeWidth = stroke,
-      )
-      // "i" bar on the right
-      drawLine(
-        color = Color.White,
-        start = Offset(w * 0.90f, h),
-        end = Offset(w * 0.90f, stroke * 0.08f),
-        strokeWidth = stroke,
-      )
     }
   }
 }

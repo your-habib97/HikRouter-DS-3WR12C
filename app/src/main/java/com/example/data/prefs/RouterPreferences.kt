@@ -63,6 +63,7 @@ enum class DeviceIconType(
   ONEPLUS("oneplus", "OnePlus", listOf("nord", "1+", "phone", "mobile")),
   INFINIX("infinix", "Infinix", listOf("hot", "phone", "mobile")),
   TECNO("tecno", "Tecno", listOf("spark", "camon", "pova", "phone", "mobile")),
+  ITEL("itel", "itel", listOf("itel", "vision", "power", "phone", "mobile")),
   LENOVO("lenovo", "Lenovo", listOf("thinkpad", "ideapad", "legion", "laptop", "phone")),
   ASUS("asus", "ASUS", listOf("zenfone", "rog", "vivobook", "zenbook", "laptop", "router")),
   ACER("acer", "Acer", listOf("aspire", "predator", "nitro", "laptop")),
