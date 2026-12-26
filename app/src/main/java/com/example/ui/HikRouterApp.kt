@@ -1,7 +1,12 @@
 package com.example.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,8 +34,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -40,20 +43,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.ui.components.FloatingScrubNavBar
+import com.example.ui.components.FloatingScrubPreviewOverlay
+import com.example.ui.components.NavTabItem
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DevicesScreen
 import com.example.ui.screens.InternetScreen
@@ -61,7 +68,6 @@ import com.example.ui.screens.RouterConnectionGateScreen
 import com.example.ui.screens.ToolsScreen
 import com.example.ui.screens.WifiScreen
 import com.example.ui.theme.HikRouterTheme
-import com.example.ui.theme.PlusJakartaSansFontFamily
 
 object RouterRoutes {
   const val DASHBOARD = "dashboard"
@@ -71,21 +77,19 @@ object RouterRoutes {
   const val TOOLS = "tools"
 }
 
-private data class NavTab(
-  val route: String,
-  val label: String,
-  val selectedIcon: ImageVector,
-  val unselectedIcon: ImageVector,
-)
-
 private val RouterTabs =
   listOf(
-    NavTab(RouterRoutes.DASHBOARD, "Home", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
-    NavTab(RouterRoutes.DEVICES, "Devices", Icons.Filled.Devices, Icons.Outlined.Devices),
-    NavTab(RouterRoutes.WIFI, "Wi-Fi", Icons.Filled.Wifi, Icons.Outlined.Wifi),
-    NavTab(RouterRoutes.INTERNET, "Internet", Icons.Filled.Language, Icons.Outlined.Language),
-    NavTab(RouterRoutes.TOOLS, "Tools", Icons.Filled.Build, Icons.Outlined.Build),
+    NavTabItem(RouterRoutes.DASHBOARD, "Home", Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
+    NavTabItem(RouterRoutes.DEVICES, "Devices", Icons.Filled.Devices, Icons.Outlined.Devices),
+    NavTabItem(RouterRoutes.WIFI, "Wi-Fi", Icons.Filled.Wifi, Icons.Outlined.Wifi),
+    NavTabItem(RouterRoutes.INTERNET, "Internet", Icons.Filled.Language, Icons.Outlined.Language),
+    NavTabItem(RouterRoutes.TOOLS, "Tools", Icons.Filled.Build, Icons.Outlined.Build),
   )
+
+private fun routeIndex(route: String?): Int {
+  val idx = RouterTabs.indexOfFirst { it.route == route }
+  return if (idx >= 0) idx else 0
+}
 
 @Composable
 fun HikRouterApp(
@@ -143,85 +147,111 @@ fun HikRouterApp(
         }
       }
 
+      val currentTabIndex = routeIndex(currentRoute)
+      var isScrubbingNav by remember { mutableStateOf(false) }
+      var scrubPreviewIndex by remember { mutableIntStateOf(currentTabIndex) }
+
       BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 680.dp
 
-        Scaffold(
-          contentWindowInsets = WindowInsets.safeDrawing,
-          snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-          bottomBar = {
-            if (!useRail) {
-              NavigationBar {
-                RouterTabs.forEach { tab ->
-                  val selected = currentRoute == tab.route
-                  NavigationBarItem(
-                    selected = selected,
-                    onClick = { navigateToTab(tab.route) },
-                    icon = {
-                      Icon(
-                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                        contentDescription = tab.label,
-                      )
-                    },
-                    label = {
-                      Text(
-                        text = tab.label,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                          fontFamily = PlusJakartaSansFontFamily,
-                          fontSize = 10.5.sp,
-                        ),
-                      )
-                    },
-                    modifier = Modifier.testTag("nav_${tab.route}"),
-                  )
-                }
-              }
-            }
-          },
-        ) { innerPadding ->
-          Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            if (useRail) {
-              NavigationRail(modifier = Modifier.fillMaxHeight()) {
-                RouterTabs.forEach { tab ->
-                  val selected = currentRoute == tab.route
-                  NavigationRailItem(
-                    selected = selected,
-                    onClick = { navigateToTab(tab.route) },
-                    icon = {
-                      Icon(
-                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                        contentDescription = tab.label,
-                      )
-                    },
-                    label = {
-                      Text(
-                        text = tab.label,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                    },
-                    modifier = Modifier.testTag("nav_rail_${tab.route}"),
-                  )
-                }
-              }
-            }
+        Box(modifier = Modifier.fillMaxSize()) {
+          Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = {
+              SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = if (!useRail) Modifier.padding(bottom = 84.dp) else Modifier,
+              )
+            },
+          ) { innerPadding ->
+            val contentBottomPadding =
+              if (!useRail) innerPadding.calculateBottomPadding() + 82.dp
+              else innerPadding.calculateBottomPadding()
 
-            Box(
-              modifier = Modifier.weight(1f).fillMaxHeight(),
-              contentAlignment = Alignment.TopCenter,
+            Row(
+              modifier =
+                Modifier
+                  .fillMaxSize()
+                  .padding(
+                    top = innerPadding.calculateTopPadding(),
+                    bottom = contentBottomPadding,
+                  ),
             ) {
-              Column(
-                modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
+              if (useRail) {
+                NavigationRail(modifier = Modifier.fillMaxHeight()) {
+                  RouterTabs.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    NavigationRailItem(
+                      selected = selected,
+                      onClick = { navigateToTab(tab.route) },
+                      icon = {
+                        Icon(
+                          imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                          contentDescription = tab.label,
+                        )
+                      },
+                      label = {
+                        Text(
+                          text = tab.label,
+                          maxLines = 1,
+                          softWrap = false,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      },
+                      modifier = Modifier.testTag("nav_rail_${tab.route}"),
+                    )
+                  }
+                }
+              }
+
+              Box(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentAlignment = Alignment.TopCenter,
               ) {
-                NavHost(
-                  navController = navController,
-                  startDestination = RouterRoutes.DASHBOARD,
-                  modifier = Modifier.weight(1f),
+                Column(
+                  modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
                 ) {
+                  NavHost(
+                    navController = navController,
+                    startDestination = RouterRoutes.DASHBOARD,
+                    modifier = Modifier.weight(1f),
+                    enterTransition = {
+                      val forward =
+                        routeIndex(targetState.destination.route) >=
+                          routeIndex(initialState.destination.route)
+                      slideInHorizontally(
+                        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+                        initialOffsetX = { fullWidth -> (if (forward) 1 else -1) * (fullWidth / 8) },
+                      ) + fadeIn(animationSpec = tween(durationMillis = 210))
+                    },
+                    exitTransition = {
+                      val forward =
+                        routeIndex(targetState.destination.route) >=
+                          routeIndex(initialState.destination.route)
+                      slideOutHorizontally(
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        targetOffsetX = { fullWidth -> (if (forward) -1 else 1) * (fullWidth / 10) },
+                      ) + fadeOut(animationSpec = tween(durationMillis = 150))
+                    },
+                    popEnterTransition = {
+                      val forward =
+                        routeIndex(targetState.destination.route) >=
+                          routeIndex(initialState.destination.route)
+                      slideInHorizontally(
+                        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+                        initialOffsetX = { fullWidth -> (if (forward) 1 else -1) * (fullWidth / 8) },
+                      ) + fadeIn(animationSpec = tween(durationMillis = 210))
+                    },
+                    popExitTransition = {
+                      val forward =
+                        routeIndex(targetState.destination.route) >=
+                          routeIndex(initialState.destination.route)
+                      slideOutHorizontally(
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        targetOffsetX = { fullWidth -> (if (forward) -1 else 1) * (fullWidth / 10) },
+                      ) + fadeOut(animationSpec = tween(durationMillis = 150))
+                    },
+                  ) {
                   composable(RouterRoutes.DASHBOARD) {
                     DashboardScreen(
                       uiState = uiState,
@@ -298,6 +328,29 @@ fun HikRouterApp(
                 }
               }
             }
+          }
+          }
+
+          if (!useRail) {
+            FloatingScrubPreviewOverlay(
+              visible = isScrubbingNav,
+              previewTab = RouterTabs.getOrNull(scrubPreviewIndex),
+              isDarkTheme = uiState.userPrefs.darkTheme,
+            )
+            FloatingScrubNavBar(
+              tabs = RouterTabs,
+              selectedIndex = currentTabIndex,
+              onSelectTab = { route ->
+                if (route != currentRoute) {
+                  navigateToTab(route)
+                }
+              },
+              onScrubStateChange = { scrubbing, idx ->
+                isScrubbingNav = scrubbing
+                scrubPreviewIndex = idx
+              },
+              modifier = Modifier.align(Alignment.BottomCenter),
+            )
           }
         }
 
