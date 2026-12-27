@@ -95,8 +95,8 @@ fun FloatingScrubPreviewOverlay(
 ) {
   AnimatedVisibility(
     visible = visible && previewTab != null,
-    enter = fadeIn(animationSpec = tween(durationMillis = 150)),
-    exit = fadeOut(animationSpec = tween(durationMillis = 190)),
+    enter = fadeIn(animationSpec = tween(durationMillis = 220)),
+    exit = fadeOut(animationSpec = tween(durationMillis = 260)),
     modifier = modifier.fillMaxSize(),
   ) {
     // Pure solid black backdrop so only the large center icon and bottom dock remain visible.
@@ -113,10 +113,10 @@ fun FloatingScrubPreviewOverlay(
               animationSpec =
                 spring(
                   dampingRatio = Spring.DampingRatioLowBouncy,
-                  stiffness = Spring.StiffnessMediumLow,
+                  stiffness = Spring.StiffnessLow,
                 ),
-            ) + fadeIn(tween(130))) togetherWith
-              (scaleOut(targetScale = 0.82f, animationSpec = tween(90)) + fadeOut(tween(90)))
+            ) + fadeIn(tween(200))) togetherWith
+              (scaleOut(targetScale = 0.82f, animationSpec = tween(150)) + fadeOut(tween(150)))
           },
           label = "scrub_center_icon",
         ) { tab ->
@@ -127,7 +127,7 @@ fun FloatingScrubPreviewOverlay(
             isActive = true,
             playTrigger = tab.route.hashCode(),
             iconSize = 86.dp,
-            durationOverrideMs = 460,
+            durationOverrideMs = 740,
           )
         }
       }
@@ -173,7 +173,7 @@ fun FloatingScrubNavBar(
         if (isScrubbing) {
           spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessHigh)
         } else {
-          spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
+          spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)
         },
       label = "floating_nav_thumb_pos",
     )
@@ -208,20 +208,20 @@ fun FloatingScrubNavBar(
       androidx.compose.animation.AnimatedVisibility(
         visible = isScrubbing,
         enter =
-          fadeIn(tween(120)) +
+          fadeIn(tween(190)) +
             scaleIn(
               initialScale = 0.85f,
               animationSpec =
                 spring(
                   dampingRatio = Spring.DampingRatioMediumBouncy,
-                  stiffness = Spring.StiffnessMedium,
+                  stiffness = Spring.StiffnessLow,
                 ),
             ) +
-            slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(130)),
+            slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(210)),
         exit =
-          fadeOut(tween(110)) +
-            scaleOut(targetScale = 0.88f, animationSpec = tween(110)) +
-            slideOutVertically(targetOffsetY = { it / 2 }, animationSpec = tween(110)),
+          fadeOut(tween(170)) +
+            scaleOut(targetScale = 0.88f, animationSpec = tween(170)) +
+            slideOutVertically(targetOffsetY = { it / 2 }, animationSpec = tween(170)),
         modifier =
           Modifier
             .offset { IntOffset(tooltipOffsetX, 0) }
@@ -237,8 +237,8 @@ fun FloatingScrubNavBar(
           AnimatedContent(
             targetState = activeTab.label,
             transitionSpec = {
-              (fadeIn(tween(100)) + slideInVertically(tween(100)) { 6 }) togetherWith
-                (fadeOut(tween(75)) + slideOutVertically(tween(75)) { -6 })
+              (fadeIn(tween(170)) + slideInVertically(tween(170)) { 6 }) togetherWith
+                (fadeOut(tween(120)) + slideOutVertically(tween(120)) { -6 })
             },
             label = "floating_nav_tooltip_label",
           ) { label ->
@@ -412,7 +412,7 @@ fun FloatingScrubNavBar(
                 animationSpec =
                   spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium,
+                    stiffness = Spring.StiffnessLow,
                   ),
                 label = "floating_nav_icon_scale_${tab.route}",
               )
@@ -422,7 +422,7 @@ fun FloatingScrubNavBar(
                 targetValue =
                   if (isHighlighted) MaterialTheme.colorScheme.onSecondaryContainer
                   else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
                 label = "floating_nav_icon_tint_${tab.route}",
               )
 

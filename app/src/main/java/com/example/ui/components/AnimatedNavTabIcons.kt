@@ -50,11 +50,11 @@ fun AnimatedTabIcon(
       val duration =
         durationOverrideMs
           ?: when (route) {
-            RouterRoutes.INTERNET -> 540
-            RouterRoutes.TOOLS -> 420
-            RouterRoutes.WIFI -> 460
-            RouterRoutes.DEVICES -> 440
-            else -> 380
+            RouterRoutes.INTERNET -> 860
+            RouterRoutes.TOOLS -> 680
+            RouterRoutes.WIFI -> 740
+            RouterRoutes.DEVICES -> 720
+            else -> 620
           }
       progress.snapTo(0f)
       progress.animateTo(

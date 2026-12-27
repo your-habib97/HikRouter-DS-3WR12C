@@ -598,7 +598,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v36",
+        appVersion = "v38",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -622,7 +622,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v36", decoded.appVersion)
+    assertEquals("v38", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 
@@ -645,6 +645,16 @@ class RouterAuthCryptoTest {
     assertFalse(RouterConfigBackupCodec.looksLikeHtml(byteArrayOf(0x01, 0x02, 0x03, 0x04)))
     assertTrue(RouterConfigBackupCodec.defaultFileName(0L).startsWith("RouterCfm-"))
     assertTrue(RouterConfigBackupCodec.defaultFileName(0L).endsWith(".cfg"))
+    assertEquals(
+      "http://192.168.0.1/cgi-bin/DownloadCfg/RouterCfm.cfg",
+      RouterApiClient.buildDownloadCfgUrl("http://192.168.0.1/"),
+    )
+    assertEquals(
+      "bLanguage=en-US; ecos_pw=abc123",
+      RouterApiClient.formatCookieHeader(
+        listOf("bLanguage" to "en-US", "ecos_pw" to "old", "ecos_pw" to "abc123", "" to "skip")
+      ),
+    )
   }
 
   @Test

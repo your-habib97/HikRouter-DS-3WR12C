@@ -946,12 +946,28 @@ class RouterViewModel(
     }
   }
 
-  fun saveWifiBasicAndAdv(basic: WifiBasicCfgDto, adv: WifiAdvCfgDto) {
+  fun saveWifiBasicAndAdv(
+    basic: WifiBasicCfgDto,
+    adv: WifiAdvCfgDto,
+    updatedPower: WifiPowerDto? = null,
+  ) {
     viewModelScope.launch {
       _uiState.update { it.copy(isSaving = true) }
       try {
         val currentWifi = _uiState.value.wifi ?: repository.fetchWifi()
         val res = repository.saveWifiSettings(currentWifi, basic, adv)
+        var powerCode = 0
+        if (updatedPower != null) {
+          delay(350)
+          val powerRes =
+            repository.saveWifiHardware(
+              currentWifi = currentWifi,
+              power = updatedPower,
+              beamforming = currentWifi.wifiBeamforming ?: WifiBeamformingDto(),
+              wps = currentWifi.wifiWPS ?: WifiWpsDto(),
+            )
+          powerCode = powerRes.errCode
+        }
         delay(900)
         val latest = repository.fetchWifi()
         val latestStatus = repository.fetchStatus()
@@ -964,7 +980,12 @@ class RouterViewModel(
           )
         }
         _snackbarEvents.tryEmit(
-          if (res.errCode == 0) "Wi-Fi settings saved" else "Save returned code ${res.errCode}"
+          when {
+            res.errCode != 0 -> "Save returned code ${res.errCode}"
+            powerCode != 0 -> "Wi-Fi saved, signal power returned code $powerCode"
+            updatedPower != null -> "Wi-Fi & signal strength saved"
+            else -> "Wi-Fi settings saved"
+          }
         )
       } catch (_: SessionExpiredException) {
         handleSessionExpired()
@@ -1391,6 +1412,9 @@ class RouterViewModel(
           val intervalMs = (_uiState.value.userPrefs.pollingIntervalSec.coerceIn(2, 15)) * 1000L
           delay(intervalMs)
           tick++
+          if (_uiState.value.isExportingConfig || _uiState.value.isRestoringConfig) {
+            continue
+          }
           try {
             val status = repository.fetchStatus()
             recordStatusSample(status)
@@ -1583,10 +1607,18 @@ class RouterViewModel(
         }
         _snackbarEvents.tryEmit(successMsg)
       } catch (_: SessionExpiredException) {
-        _uiState.update { it.copy(isExportingConfig = false) }
+        runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
+        _uiState.update { it.copy(isExportingConfig = false, apiLogs = repository.currentLogs()) }
         handleSessionExpired()
+      } catch (_: java.io.InterruptedIOException) {
+        runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
+        _uiState.update { it.copy(isExportingConfig = false, apiLogs = repository.currentLogs()) }
+        _snackbarEvents.tryEmit(
+          "Export failed: Router timed out serving RouterCfm.cfg. Pause Intruder Watch or retry."
+        )
       } catch (e: Exception) {
-        _uiState.update { it.copy(isExportingConfig = false) }
+        runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
+        _uiState.update { it.copy(isExportingConfig = false, apiLogs = repository.currentLogs()) }
         _snackbarEvents.tryEmit("Export failed: ${e.localizedMessage ?: "Error"}")
       }
     }

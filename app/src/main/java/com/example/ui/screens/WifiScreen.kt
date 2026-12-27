@@ -41,7 +41,7 @@ import com.example.ui.components.WifiQrDialog
 @Composable
 fun WifiScreen(
   uiState: RouterUiState,
-  onSaveBasicAndAdv: (WifiBasicCfgDto, WifiAdvCfgDto) -> Unit,
+  onSaveBasicAndAdv: (WifiBasicCfgDto, WifiAdvCfgDto, WifiPowerDto?) -> Unit,
   onSaveGuest: (WifiGuestDto) -> Unit,
   onSaveHardware: (WifiPowerDto, WifiBeamformingDto, WifiWpsDto) -> Unit,
   onTriggerWpsPbc: () -> Unit,
@@ -219,6 +219,9 @@ fun WifiScreen(
           bandwidthAutoLabel = "20/40",
           onBandwidthChange = { bw24 = it },
           currentChannel = baseAdv.wifiChannelCurrent,
+          signalPower = power24,
+          signalPowerOptions = listOf("high", "medium", "low"),
+          onSignalPowerChange = { power24 = it },
           onShareQr = { qrDialog = Triple("Unified Wi-Fi QR", ssid24, pwd24) },
         )
       }
@@ -235,6 +238,9 @@ fun WifiScreen(
           bandwidthAutoLabel = "20/40/80",
           onBandwidthChange = onChangeBw5,
           currentChannel = baseAdv.wifiChannelCurrent_5G,
+          signalPower = power5,
+          signalPowerOptions = power5Options,
+          onSignalPowerChange = { power5 = it },
         )
       }
     } else {
@@ -260,6 +266,9 @@ fun WifiScreen(
           bandwidthAutoLabel = "20/40",
           onBandwidthChange = { bw24 = it },
           currentChannel = baseAdv.wifiChannelCurrent,
+          signalPower = power24,
+          signalPowerOptions = listOf("high", "medium", "low"),
+          onSignalPowerChange = { power24 = it },
           onShareQr = { qrDialog = Triple("2.4 GHz Wi-Fi QR", ssid24, pwd24) },
         )
       }
@@ -286,6 +295,9 @@ fun WifiScreen(
           bandwidthAutoLabel = "20/40/80",
           onBandwidthChange = onChangeBw5,
           currentChannel = baseAdv.wifiChannelCurrent_5G,
+          signalPower = power5,
+          signalPowerOptions = power5Options,
+          onSignalPowerChange = { power5 = it },
           onShareQr = { qrDialog = Triple("5 GHz Wi-Fi QR", ssid5, pwd5) },
         )
       }
@@ -320,7 +332,13 @@ fun WifiScreen(
               wifiChannel_5G = ch5,
               wifiBandwidth_5G = bw5,
             )
-          onSaveBasicAndAdv(updatedBasic, updatedAdv)
+          val updatedPower =
+            if (power24 != basePower.wifiPower || power5 != basePower.wifiPower_5G) {
+              basePower.copy(wifiPower = power24, wifiPower_5G = power5)
+            } else {
+              null
+            }
+          onSaveBasicAndAdv(updatedBasic, updatedAdv, updatedPower)
         },
         enabled = !uiState.isSaving,
         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("wifi_save_button"),
@@ -385,11 +403,6 @@ fun WifiScreen(
 
     item {
       RadioSignalPowerCard(
-        power24 = power24,
-        onPower24Change = { power24 = it },
-        power5 = power5,
-        power5Options = power5Options,
-        onPower5Change = { power5 = it },
         beamformingEn = beamformingEn,
         onBeamformingChange = { beamformingEn = it },
         wpsEn = wpsEn,

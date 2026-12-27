@@ -220,36 +220,36 @@ fun HikRouterApp(
                         routeIndex(targetState.destination.route) >=
                           routeIndex(initialState.destination.route)
                       slideInHorizontally(
-                        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 390, easing = FastOutSlowInEasing),
                         initialOffsetX = { fullWidth -> (if (forward) 1 else -1) * (fullWidth / 8) },
-                      ) + fadeIn(animationSpec = tween(durationMillis = 210))
+                      ) + fadeIn(animationSpec = tween(durationMillis = 320))
                     },
                     exitTransition = {
                       val forward =
                         routeIndex(targetState.destination.route) >=
                           routeIndex(initialState.destination.route)
                       slideOutHorizontally(
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
                         targetOffsetX = { fullWidth -> (if (forward) -1 else 1) * (fullWidth / 10) },
-                      ) + fadeOut(animationSpec = tween(durationMillis = 150))
+                      ) + fadeOut(animationSpec = tween(durationMillis = 240))
                     },
                     popEnterTransition = {
                       val forward =
                         routeIndex(targetState.destination.route) >=
                           routeIndex(initialState.destination.route)
                       slideInHorizontally(
-                        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 390, easing = FastOutSlowInEasing),
                         initialOffsetX = { fullWidth -> (if (forward) 1 else -1) * (fullWidth / 8) },
-                      ) + fadeIn(animationSpec = tween(durationMillis = 210))
+                      ) + fadeIn(animationSpec = tween(durationMillis = 320))
                     },
                     popExitTransition = {
                       val forward =
                         routeIndex(targetState.destination.route) >=
                           routeIndex(initialState.destination.route)
                       slideOutHorizontally(
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
                         targetOffsetX = { fullWidth -> (if (forward) -1 else 1) * (fullWidth / 10) },
-                      ) + fadeOut(animationSpec = tween(durationMillis = 150))
+                      ) + fadeOut(animationSpec = tween(durationMillis = 240))
                     },
                   ) {
                   composable(RouterRoutes.DASHBOARD) {
@@ -286,7 +286,9 @@ fun HikRouterApp(
                   composable(RouterRoutes.WIFI) {
                     WifiScreen(
                       uiState = uiState,
-                      onSaveBasicAndAdv = viewModel::saveWifiBasicAndAdv,
+                      onSaveBasicAndAdv = { basic, adv, power ->
+                        viewModel.saveWifiBasicAndAdv(basic, adv, power)
+                      },
                       onSaveGuest = viewModel::saveGuestWifi,
                       onSaveHardware = viewModel::saveWifiHardware,
                       onTriggerWpsPbc = viewModel::triggerWpsPbc,

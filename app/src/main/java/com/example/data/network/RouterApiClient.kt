@@ -13,7 +13,11 @@ import com.example.data.model.WanResponse
 import com.example.data.model.WifiResponse
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -26,9 +30,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -92,6 +98,20 @@ class RouterApiClient {
       .connectTimeout(6, TimeUnit.SECONDS)
       .readTimeout(12, TimeUnit.SECONDS)
       .writeTimeout(12, TimeUnit.SECONDS)
+      .followRedirects(true)
+      .build()
+
+  // Dedicated non-pooled client for CGI backup/restore endpoints: embedded eCos httpd servers
+  // frequently hang or time out on reused keep-alive sockets or compressed responses.
+  private val cfgClient: OkHttpClient =
+    OkHttpClient.Builder()
+      .cookieJar(cookieJar)
+      .connectionPool(ConnectionPool(0, 1, TimeUnit.MILLISECONDS))
+      .connectTimeout(8, TimeUnit.SECONDS)
+      .readTimeout(18, TimeUnit.SECONDS)
+      .writeTimeout(20, TimeUnit.SECONDS)
+      .callTimeout(25, TimeUnit.SECONDS)
+      .retryOnConnectionFailure(false)
       .followRedirects(true)
       .build()
 
@@ -232,40 +252,141 @@ class RouterApiClient {
 
   suspend fun downloadRouterCfg(): ByteArray =
     withContext(Dispatchers.IO) {
-      val start = System.currentTimeMillis()
-      val url = "$baseUrl/cgi-bin/DownloadCfg/RouterCfm.cfg?${System.currentTimeMillis()}"
-      val request =
-        Request.Builder()
-          .url(url)
-          .get()
-          .header("Accept", "*/*")
-          .header("Referer", "$baseUrl/index.html")
-          .build()
+      val cleanUrl = buildDownloadCfgUrl(baseUrl)
+      var lastError: Exception? = null
 
-      client.newCall(request).execute().use { response ->
-        val contentType = response.header("Content-Type").orEmpty()
-        val bytes = response.body?.bytes() ?: ByteArray(0)
-        recordLog(
-          method = "GET",
-          endpoint = url.removePrefix(baseUrl),
-          statusCode = response.code,
-          durationMs = System.currentTimeMillis() - start,
-          requestPreview = "",
-          responsePreview = "[$contentType] ${bytes.size} bytes (config masked)",
-        )
-        if (!response.isSuccessful) {
-          throw RouterHttpException(response.code, "Backup download failed (HTTP ${response.code})")
-        }
-        val headText = bytes.copyOfRange(0, minOf(bytes.size, 512)).toString(Charsets.UTF_8)
-        if (contentType.contains("text/html", ignoreCase = true) || isSessionExpiredBody(headText)) {
-          throw SessionExpiredException()
-        }
-        if (bytes.isEmpty()) {
-          throw IOException("Router returned an empty configuration file.")
-        }
-        bytes
+      // Attempt 1: Clean URL via dedicated fresh-socket OkHttp client (no keep-alive, no gzip).
+      try {
+        return@withContext downloadCfgViaOkHttp(cleanUrl)
+      } catch (e: SessionExpiredException) {
+        throw e
+      } catch (e: RouterHttpException) {
+        // Retry with HttpURLConnection only on HTTP quirks that may be header-sensitive.
+        if (e.errCode !in listOf(400, 404, 406, 502, 503)) throw e
+        lastError = e
+      } catch (e: Exception) {
+        lastError = e
       }
+
+      // Attempt 2: Raw HttpURLConnection fallback (browser-like GET with Connection: close).
+      try {
+        return@withContext downloadCfgViaHttpUrlConnection(cleanUrl)
+      } catch (e: SessionExpiredException) {
+        throw e
+      } catch (e: Exception) {
+        lastError = e
+      }
+
+      throw lastError ?: SocketTimeoutException("Router timed out serving RouterCfm.cfg")
     }
+
+  private fun downloadCfgViaOkHttp(url: String): ByteArray {
+    val start = System.currentTimeMillis()
+    val request =
+      Request.Builder()
+        .url(url)
+        .get()
+        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        .header("Accept-Encoding", "identity")
+        .header("Cache-Control", "no-cache")
+        .header("Pragma", "no-cache")
+        .header("Connection", "close")
+        .header("Origin", baseUrl)
+        .header("Referer", "$baseUrl/index.html")
+        .build()
+
+    cfgClient.newCall(request).execute().use { response ->
+      val contentType = response.header("Content-Type").orEmpty()
+      val bytes = readStreamBytes(response.body?.byteStream())
+      recordLog(
+        method = "GET",
+        endpoint = url.removePrefix(baseUrl),
+        statusCode = response.code,
+        durationMs = System.currentTimeMillis() - start,
+        requestPreview = "fresh-socket",
+        responsePreview = "[$contentType] ${bytes.size} bytes (config masked)",
+      )
+      return validateDownloadedCfgBytes(response.code, response.isSuccessful, contentType, bytes)
+    }
+  }
+
+  private fun downloadCfgViaHttpUrlConnection(url: String): ByteArray {
+    val start = System.currentTimeMillis()
+    val connection = (URL(url).openConnection() as HttpURLConnection)
+    try {
+      connection.requestMethod = "GET"
+      connection.useCaches = false
+      connection.defaultUseCaches = false
+      connection.connectTimeout = 8_000
+      connection.readTimeout = 20_000
+      connection.instanceFollowRedirects = true
+      connection.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+      connection.setRequestProperty("Accept-Encoding", "identity")
+      connection.setRequestProperty("Cache-Control", "no-cache")
+      connection.setRequestProperty("Pragma", "no-cache")
+      connection.setRequestProperty("Connection", "close")
+      connection.setRequestProperty("Referer", "$baseUrl/index.html")
+      val cookieHeader = buildCookieHeaderForUrl(url)
+      if (cookieHeader.isNotBlank()) {
+        connection.setRequestProperty("Cookie", cookieHeader)
+      }
+
+      val statusCode = connection.responseCode
+      val contentType = connection.contentType.orEmpty()
+      val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+      val bytes = readStreamBytes(stream)
+      recordLog(
+        method = "GET",
+        endpoint = url.removePrefix(baseUrl),
+        statusCode = statusCode,
+        durationMs = System.currentTimeMillis() - start,
+        requestPreview = "http-fallback",
+        responsePreview = "[$contentType] ${bytes.size} bytes (config masked)",
+      )
+      return validateDownloadedCfgBytes(statusCode, statusCode in 200..299, contentType, bytes)
+    } finally {
+      connection.disconnect()
+    }
+  }
+
+  private fun readStreamBytes(stream: java.io.InputStream?): ByteArray {
+    if (stream == null) return ByteArray(0)
+    stream.use { input ->
+      val out = ByteArrayOutputStream()
+      val buffer = ByteArray(8 * 1024)
+      while (true) {
+        val read = input.read(buffer)
+        if (read <= 0) break
+        out.write(buffer, 0, read)
+      }
+      return out.toByteArray()
+    }
+  }
+
+  private fun validateDownloadedCfgBytes(
+    statusCode: Int,
+    isSuccessful: Boolean,
+    contentType: String,
+    bytes: ByteArray,
+  ): ByteArray {
+    if (!isSuccessful) {
+      throw RouterHttpException(statusCode, "Backup download failed (HTTP $statusCode)")
+    }
+    val headText = bytes.copyOfRange(0, minOf(bytes.size, 512)).toString(Charsets.UTF_8)
+    if (contentType.contains("text/html", ignoreCase = true) || isSessionExpiredBody(headText)) {
+      throw SessionExpiredException()
+    }
+    if (bytes.isEmpty()) {
+      throw IOException("Router returned an empty configuration file.")
+    }
+    return bytes
+  }
+
+  private fun buildCookieHeaderForUrl(url: String): String {
+    val parsed = url.toHttpUrlOrNull() ?: return ""
+    val cookies = cookieJar.loadForRequest(parsed)
+    return formatCookieHeader(cookies.map { it.name to it.value })
+  }
 
   suspend fun uploadRouterCfg(cfgBytes: ByteArray, fileName: String = "RouterCfm.cfg"): RouterActionResponse =
     withContext(Dispatchers.IO) {
@@ -286,11 +407,13 @@ class RouterApiClient {
           .url(url)
           .post(multipartBody)
           .header("Accept", "*/*")
+          .header("Accept-Encoding", "identity")
+          .header("Connection", "close")
           .header("Origin", baseUrl)
           .header("Referer", "$baseUrl/index.html")
           .build()
 
-      client.newCall(request).execute().use { response ->
+      cfgClient.newCall(request).execute().use { response ->
         val body = response.body?.string().orEmpty()
         recordLog(
           method = "POST",
@@ -456,6 +579,20 @@ class RouterApiClient {
 
     internal fun parseErrCodeValue(raw: String): Int? {
       return ACTION_ERR_CODE_REGEX.find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
+
+    internal fun buildDownloadCfgUrl(baseUrl: String): String {
+      return "${baseUrl.trimEnd('/')}/cgi-bin/DownloadCfg/RouterCfm.cfg"
+    }
+
+    internal fun formatCookieHeader(cookies: List<Pair<String, String>>): String {
+      val deduped = linkedMapOf<String, String>()
+      for ((name, value) in cookies) {
+        if (name.isNotBlank() && value.isNotBlank()) {
+          deduped[name] = value
+        }
+      }
+      return deduped.entries.joinToString("; ") { (k, v) -> "$k=$v" }
     }
   }
 }

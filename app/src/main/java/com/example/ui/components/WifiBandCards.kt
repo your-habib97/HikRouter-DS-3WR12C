@@ -82,6 +82,9 @@ fun BandConfigCard(
   bandwidthAutoLabel: String = "20/40",
   onBandwidthChange: (String) -> Unit,
   currentChannel: String,
+  signalPower: String,
+  signalPowerOptions: List<String>,
+  onSignalPowerChange: (String) -> Unit,
   onShareQr: () -> Unit,
 ) {
   var showPwd by remember { mutableStateOf(false) }
@@ -152,6 +155,7 @@ fun BandConfigCard(
         add(securityLabel(securityMode))
         add(if (channel == "auto") "Ch Auto ($currentChannel)" else "Ch $channel")
         add(bandwidthLabel(bandwidth, bandwidthAutoLabel))
+        if (signalPower.isNotBlank()) add("Signal ${signalPower.replaceFirstChar { it.uppercase() }}")
         if (hideSsid) add("Hidden")
       }
 
@@ -280,6 +284,29 @@ fun BandConfigCard(
               )
             }
           }
+
+          Text("Signal Strength", style = MaterialTheme.typography.labelMedium)
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            signalPowerOptions.forEach { lvl ->
+              FilterChip(
+                selected = signalPower.equals(lvl, ignoreCase = true),
+                onClick = { onSignalPowerChange(lvl) },
+                label = {
+                  Text(
+                    text = lvl.replaceFirstChar { it.uppercase() },
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.labelMedium,
+                  )
+                },
+                modifier = Modifier.testTag("wifi_${tagPrefix}_power_$lvl"),
+              )
+            }
+          }
         }
       }
 
@@ -308,6 +335,9 @@ fun UnifiedSecondaryRadioCard(
   bandwidthAutoLabel: String = "20/40/80",
   onBandwidthChange: (String) -> Unit,
   currentChannel: String,
+  signalPower: String,
+  signalPowerOptions: List<String>,
+  onSignalPowerChange: (String) -> Unit,
 ) {
   var expanded by remember { mutableStateOf(false) }
 
@@ -336,7 +366,8 @@ fun UnifiedSecondaryRadioCard(
                 text =
                   "$subtitle • ${
                     if (channel == "auto") "Ch Auto ($currentChannel)" else "Ch $channel"
-                  } • ${bandwidthLabel(bandwidth, bandwidthAutoLabel)}",
+                  } • ${bandwidthLabel(bandwidth, bandwidthAutoLabel)}" +
+                    if (signalPower.isNotBlank()) " • Signal ${signalPower.replaceFirstChar { it.uppercase() }}" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -400,20 +431,37 @@ fun UnifiedSecondaryRadioCard(
               )
             }
           }
+
+          Text("Signal Strength", style = MaterialTheme.typography.labelMedium)
+          FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            signalPowerOptions.forEach { lvl ->
+              FilterChip(
+                selected = signalPower.equals(lvl, ignoreCase = true),
+                onClick = { onSignalPowerChange(lvl) },
+                label = {
+                  Text(
+                    text = lvl.replaceFirstChar { it.uppercase() },
+                    maxLines = 1,
+                    softWrap = false,
+                    style = MaterialTheme.typography.labelMedium,
+                  )
+                },
+                modifier = Modifier.testTag("wifi_5g_unified_power_$lvl"),
+              )
+            }
+          }
         }
       }
     }
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RadioSignalPowerCard(
-  power24: String,
-  onPower24Change: (String) -> Unit,
-  power5: String,
-  power5Options: List<String>,
-  onPower5Change: (String) -> Unit,
   beamformingEn: Boolean,
   onBeamformingChange: (Boolean) -> Unit,
   wpsEn: Boolean,
@@ -433,35 +481,7 @@ fun RadioSignalPowerCard(
       modifier = Modifier.padding(14.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Text("Signal Power, Beamforming & WPS", style = MaterialTheme.typography.titleMedium)
-
-      Text("2.4 GHz Signal Strength", style = MaterialTheme.typography.labelMedium)
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        listOf("high", "medium", "low").forEach { lvl ->
-          FilterChip(
-            selected = power24 == lvl,
-            onClick = { onPower24Change(lvl) },
-            label = { Text(lvl.replaceFirstChar { it.uppercase() }, maxLines = 1, softWrap = false) },
-          )
-        }
-      }
-
-      Text("5 GHz Signal Strength", style = MaterialTheme.typography.labelMedium)
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        power5Options.forEach { lvl ->
-          FilterChip(
-            selected = power5 == lvl,
-            onClick = { onPower5Change(lvl) },
-            label = { Text(lvl.replaceFirstChar { it.uppercase() }, maxLines = 1, softWrap = false) },
-          )
-        }
-      }
+      Text("Beamforming & WPS", style = MaterialTheme.typography.titleMedium)
 
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -508,7 +528,7 @@ fun RadioSignalPowerCard(
         enabled = !isSaving,
         modifier = Modifier.fillMaxWidth().testTag("wifi_hardware_save_button"),
       ) {
-        Text("Save Signal, Beamforming & WPS", maxLines = 1, softWrap = false)
+        Text("Save Beamforming & WPS", maxLines = 1, softWrap = false)
       }
 
       if (wpsSavedEnabled && wpsEn) {
