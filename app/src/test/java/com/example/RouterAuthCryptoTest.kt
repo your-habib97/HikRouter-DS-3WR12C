@@ -439,65 +439,24 @@ class RouterAuthCryptoTest {
   }
 
   @Test
-  fun throughputAnimationStyleCyclesAllFiveAndFallsBackSafely() {
+  fun throughputAnimationStyleCyclesWaveAndFlowAndScalesSpeed() {
     val all = ThroughputAnimationStyle.entries
-    assertEquals(5, all.size)
+    assertEquals(2, all.size)
+    assertEquals(listOf(ThroughputAnimationStyle.BEZIER_WAVE, ThroughputAnimationStyle.DATA_FLOW), all)
     var current = ThroughputAnimationStyle.BEZIER_WAVE
-    repeat(5) {
-      current = current.next()
-    }
+    current = current.next()
+    assertEquals(ThroughputAnimationStyle.DATA_FLOW, current)
+    current = current.next()
     assertEquals(ThroughputAnimationStyle.BEZIER_WAVE, current)
-    assertEquals(ThroughputAnimationStyle.RADAR_PULSE, ThroughputAnimationStyle.fromKey("radar_pulse"))
+    assertEquals(ThroughputAnimationStyle.DATA_FLOW, ThroughputAnimationStyle.fromKey("data_flow"))
+    assertEquals(ThroughputAnimationStyle.BEZIER_WAVE, ThroughputAnimationStyle.fromKey("radar_pulse"))
     assertEquals(ThroughputAnimationStyle.BEZIER_WAVE, ThroughputAnimationStyle.fromKey("unknown"))
-  }
 
-  @Test
-  fun intruderDetectorBaselineAndUnknownMacDetectionWork() {
-    val known =
-      listOf(
-        com.example.data.model.SeenDeviceRecord(
-          mac = "96:94:db:17:58:61",
-          hostname = "realme-10-Pro-5G",
-        )
-      )
-    val online =
-      listOf(
-        OnlineDeviceDto(qosListHostname = "realme-10-Pro-5G", qosListIP = "192.168.0.102", qosListMac = "96:94:DB:17:58:61", qosListAccess = "true"),
-        OnlineDeviceDto(qosListHostname = "Unknown-Phone", qosListIP = "192.168.0.155", qosListMac = "aa:bb:cc:dd:ee:01", qosListAccess = "true"),
-        OnlineDeviceDto(qosListHostname = "Duplicate-Phone", qosListIP = "192.168.0.155", qosListMac = "AA:BB:CC:DD:EE:01", qosListAccess = "true"),
-        OnlineDeviceDto(qosListHostname = "Blocked-Phone", qosListIP = "192.168.0.160", qosListMac = "11:22:33:44:55:66", qosListAccess = "false"),
-        OnlineDeviceDto(qosListHostname = "Filtered-Phone", qosListIP = "192.168.0.161", qosListMac = "77:88:99:aa:bb:cc", qosListAccess = "true"),
-      )
-    val filterList =
-      listOf(
-        MacFilterItemDto(mac = "77:88:99:AA:BB:CC", filterMode = "deny"),
-      )
-
-    // 1. First run before baseline initialized -> seeds baseline with zero alerts
-    val firstRun =
-      com.example.monitor.IntruderDetector.evaluateScan(
-        onlineList = online,
-        filterList = filterList,
-        knownDevices = known,
-        baselineInitialized = false,
-        nowMs = 1000L,
-      )
-    assertTrue(firstRun.shouldInitializeBaseline)
-    assertTrue(firstRun.newAlerts.isEmpty())
-
-    // 2. Subsequent scan -> alerts only once for unseen allowed online MAC
-    val nextRun =
-      com.example.monitor.IntruderDetector.evaluateScan(
-        onlineList = online,
-        filterList = filterList,
-        knownDevices = known,
-        baselineInitialized = true,
-        nowMs = 2000L,
-      )
-    assertFalse(nextRun.shouldInitializeBaseline)
-    assertEquals(1, nextRun.newAlerts.size)
-    assertEquals("AA:BB:CC:DD:EE:01", nextRun.newAlerts[0].mac)
-    assertEquals(com.example.data.model.IntruderAlertStatus.PENDING, nextRun.newAlerts[0].status)
+    val idleRate = com.example.ui.components.computeFlowCycleRatePerSec(0f)
+    val slowRate = com.example.ui.components.computeFlowCycleRatePerSec(128f)
+    val fastRate = com.example.ui.components.computeFlowCycleRatePerSec(5120f)
+    assertTrue(idleRate < slowRate)
+    assertTrue(slowRate < fastRate)
   }
 
   @Test
@@ -598,7 +557,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v38",
+        appVersion = "v39",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -622,7 +581,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v38", decoded.appVersion)
+    assertEquals("v39", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 

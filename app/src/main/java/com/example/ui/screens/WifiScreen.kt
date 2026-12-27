@@ -153,14 +153,7 @@ fun WifiScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text("Unify 2.4 GHz & 5 GHz", style = MaterialTheme.typography.titleSmall)
-            Text(
-              "Merge 2.4 GHz & 5 GHz under one SSID & password",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
+          Text("Unify 2.4 GHz & 5 GHz", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
           Switch(
             checked = dualBandUnity,
             onCheckedChange = { enable ->
@@ -185,7 +178,6 @@ fun WifiScreen(
         BandConfigCard(
           tagPrefix = "24g",
           bandTitle = "2.4 GHz & 5 GHz Unified Wi-Fi",
-          subtitle = "Single name & password synced to both bands",
           enabled = en24,
           onEnabledChange = {
             en24 = it
@@ -222,14 +214,12 @@ fun WifiScreen(
           signalPower = power24,
           signalPowerOptions = listOf("high", "medium", "low"),
           onSignalPowerChange = { power24 = it },
-          onShareQr = { qrDialog = Triple("Unified Wi-Fi QR", ssid24, pwd24) },
         )
       }
 
       item {
         UnifiedSecondaryRadioCard(
           bandTitle = "5 GHz Radio Channel & Width",
-          subtitle = "SSID & password synced with 2.4 GHz",
           channel = ch5,
           channelOptions = channels5,
           onChannelChange = { ch5 = it },
@@ -269,7 +259,6 @@ fun WifiScreen(
           signalPower = power24,
           signalPowerOptions = listOf("high", "medium", "low"),
           onSignalPowerChange = { power24 = it },
-          onShareQr = { qrDialog = Triple("2.4 GHz Wi-Fi QR", ssid24, pwd24) },
         )
       }
 
@@ -298,7 +287,6 @@ fun WifiScreen(
           signalPower = power5,
           signalPowerOptions = power5Options,
           onSignalPowerChange = { power5 = it },
-          onShareQr = { qrDialog = Triple("5 GHz Wi-Fi QR", ssid5, pwd5) },
         )
       }
     }

@@ -7,8 +7,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.model.ApiLogEntry
-import com.example.data.model.IntruderAlertRecord
-import com.example.data.model.IntruderAlertStatus
 import com.example.data.model.LanCfgDto
 import com.example.data.model.MacFilterDto
 import com.example.data.model.MacFilterItemDto
@@ -37,16 +35,12 @@ import com.example.data.network.SpeedTestState
 import com.example.data.prefs.DeviceIconType
 import com.example.data.prefs.RouterPreferences
 import com.example.data.prefs.RouterUserPrefs
-import com.example.data.repository.IntruderMonitorRuntime
 import com.example.data.repository.PendingNativeCfgRestore
 import com.example.data.repository.RestoreBackupSummary
 import com.example.data.repository.RouterConfigBackup
 import com.example.data.repository.RouterConfigBackupCodec
 import com.example.data.repository.RouterRepository
 import com.example.data.repository.RouterSessionHolder
-import com.example.monitor.IntruderDetector
-import com.example.monitor.IntruderMonitorService
-import com.example.monitor.IntruderNotificationHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
@@ -93,8 +87,6 @@ data class RouterUiState(
   val macFilter: MacFilterDto? = null,
   val deviceIcons: Map<String, DeviceIconType> = emptyMap(),
   val seenDevices: List<SeenDeviceRecord> = emptyList(),
-  val intruderAlerts: List<IntruderAlertRecord> = emptyList(),
-  val intruderMonitorRuntime: IntruderMonitorRuntime = IntruderMonitorRuntime(),
   val deviceSearch: String = "",
   val deviceFilter: DeviceFilter = DeviceFilter.ALL,
   val wifi: WifiResponse? = null,
@@ -139,9 +131,6 @@ class RouterViewModel(
 
         if (prefs.isLoaded && !startupAutoLoginDone) {
           startupAutoLoginDone = true
-          if (prefs.intruderMonitorEnabled) {
-            IntruderMonitorService.start(appContext)
-          }
           if (prefs.hasSavedPassword) {
             attemptSilentAutoLogin(prefs.gatewayUrl)
           } else {
@@ -156,18 +145,8 @@ class RouterViewModel(
       }
     }
     viewModelScope.launch {
-      preferences.intruderAlertsFlow.collect { alerts ->
-        _uiState.update { it.copy(intruderAlerts = alerts) }
-      }
-    }
-    viewModelScope.launch {
       preferences.deviceIconsFlow.collect { icons ->
         _uiState.update { it.copy(deviceIcons = icons) }
-      }
-    }
-    viewModelScope.launch {
-      RouterSessionHolder.monitorRuntime.collect { runtime ->
-        _uiState.update { it.copy(intruderMonitorRuntime = runtime) }
       }
     }
     viewModelScope.launch {
@@ -371,188 +350,6 @@ class RouterViewModel(
   fun cycleThroughputAnimation() {
     val next = _uiState.value.userPrefs.throughputAnimation.next()
     viewModelScope.launch { preferences.setThroughputAnimation(next) }
-  }
-
-  fun setIntruderMonitorEnabled(enabled: Boolean) {
-    viewModelScope.launch {
-      if (enabled) {
-        val current = _uiState.value
-        if (!current.userPrefs.intruderBaselineInitialized && current.devices.isNotEmpty()) {
-          preferences.mergeSeenDevices(
-            onlineList = current.devices,
-            filterList = current.macFilter?.macFilterList.orEmpty(),
-            markBaselineInitialized = true,
-          )
-        }
-        preferences.setIntruderMonitorEnabled(true)
-        if (!current.isDemoMode) {
-          IntruderMonitorService.start(appContext)
-          _snackbarEvents.tryEmit("Intruder Watch enabled (${current.userPrefs.intruderPollIntervalSec}s)")
-        } else {
-          _snackbarEvents.tryEmit("Intruder Watch toggled ON (runs on real router connections)")
-        }
-      } else {
-        preferences.setIntruderMonitorEnabled(false)
-        IntruderMonitorService.stop(appContext)
-        _snackbarEvents.tryEmit("Intruder Watch turned off")
-      }
-    }
-  }
-
-  fun setIntruderPollInterval(seconds: Int) {
-    viewModelScope.launch {
-      preferences.setIntruderPollIntervalSec(seconds)
-      if (_uiState.value.userPrefs.intruderMonitorEnabled && !_uiState.value.isDemoMode) {
-        IntruderMonitorService.start(appContext)
-      }
-    }
-  }
-
-  fun onNotificationPermissionDenied() {
-    _snackbarEvents.tryEmit("Notification permission is required to alert you on new devices.")
-  }
-
-  fun trustIntruderAlert(alert: IntruderAlertRecord) {
-    viewModelScope.launch {
-      preferences.markDeviceTrusted(alert.mac, alert.displayName)
-      IntruderNotificationHelper.cancelNotification(appContext, alert.notificationId)
-      _snackbarEvents.tryEmit("Trusted ${alert.displayName}")
-    }
-  }
-
-  fun blockIntruderAlert(alert: IntruderAlertRecord) {
-    if (_uiState.value.isSaving) return
-    val onlineMatch =
-      _uiState.value.devices.firstOrNull {
-        it.qosListMac.trim().equals(alert.mac.trim(), ignoreCase = true)
-      }
-    viewModelScope.launch {
-      _uiState.update { it.copy(isSaving = true) }
-      try {
-        val isWhitelistMode = _uiState.value.macFilter?.isWhitelistMode == true
-        if (isWhitelistMode) {
-          val currentNat = _uiState.value.nat ?: repository.fetchNat()
-          val cleanMac = alert.mac.trim()
-          val localMac = currentNat.localhost?.localhostMAC?.trim().orEmpty()
-          if (localMac.isNotBlank() && cleanMac.equals(localMac, ignoreCase = true)) {
-            _uiState.update { it.copy(isSaving = false, nat = currentNat) }
-            _snackbarEvents.tryEmit("Cannot block this admin/proxy device while in Whitelist mode.")
-            return@launch
-          }
-          val existingPass =
-            currentNat.macFilter?.macFilterList.orEmpty().filter { it.isWhitelist }
-          val wasPresent = existingPass.any { it.mac.trim().equals(cleanMac, ignoreCase = true) }
-          if (!wasPresent) {
-            preferences.updateIntruderAlertStatus(alert.mac, IntruderAlertStatus.BLOCKED)
-            IntruderNotificationHelper.cancelNotification(appContext, alert.notificationId)
-            _uiState.update { it.copy(isSaving = false, nat = currentNat) }
-            _snackbarEvents.tryEmit("${alert.displayName} is already blocked by Whitelist mode")
-            return@launch
-          }
-          val remainingPass =
-            existingPass.filterNot { it.mac.trim().equals(cleanMac, ignoreCase = true) }
-          if (remainingPass.isEmpty()) {
-            _uiState.update { it.copy(isSaving = false, nat = currentNat) }
-            _snackbarEvents.tryEmit("Cannot remove the last allowed device from Whitelist.")
-            return@launch
-          }
-          val res = repository.saveMacFilter(currentNat, "pass", remainingPass)
-          val latestNat = runCatching { repository.fetchNat() }.getOrNull() ?: currentNat
-          val latestQos = runCatching { repository.fetchQos() }.getOrNull()
-          _uiState.update {
-            it.copy(
-              isSaving = false,
-              nat = latestNat,
-              devices = latestQos?.onlineList ?: it.devices,
-              macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
-              apiLogs = repository.currentLogs(),
-            )
-          }
-          if (res.errCode == 0) {
-            preferences.updateIntruderAlertStatus(alert.mac, IntruderAlertStatus.BLOCKED)
-            IntruderNotificationHelper.cancelNotification(appContext, alert.notificationId)
-            _snackbarEvents.tryEmit("Removed ${alert.displayName} from Whitelist")
-          } else {
-            _snackbarEvents.tryEmit("Router returned code ${res.errCode}")
-          }
-        } else if (onlineMatch != null) {
-          val snapshot = _uiState.value
-          val res =
-            repository.updateDeviceQos(
-              currentDevices = snapshot.devices,
-              currentMacFilter = snapshot.macFilter,
-              mac = onlineMatch.qosListMac,
-              remark = onlineMatch.qosListRemark.ifBlank { alert.hostname },
-              downLimitKbps = onlineMatch.qosListDownLimit.ifBlank { "38528.00" },
-              upLimitKbps = onlineMatch.qosListUpLimit.ifBlank { "38528.00" },
-              allowAccess = false,
-            )
-          val qos = repository.fetchQos()
-          _uiState.update {
-            it.copy(
-              isSaving = false,
-              devices = qos.onlineList,
-              macFilter = qos.macFilter,
-              nat = it.nat?.copy(macFilter = qos.macFilter ?: it.nat.macFilter),
-              apiLogs = repository.currentLogs(),
-            )
-          }
-          if (res.errCode == 0) {
-            preferences.updateIntruderAlertStatus(alert.mac, IntruderAlertStatus.BLOCKED)
-            IntruderNotificationHelper.cancelNotification(appContext, alert.notificationId)
-            _snackbarEvents.tryEmit("Blocked ${alert.displayName}")
-          } else {
-            _snackbarEvents.tryEmit("Router returned code ${res.errCode}")
-          }
-        } else {
-          val currentNat = _uiState.value.nat ?: repository.fetchNat()
-          val cleanMac = alert.mac.trim().lowercase()
-          val existingDenied =
-            currentNat.macFilter
-              ?.macFilterList
-              .orEmpty()
-              .filter { !it.isWhitelist }
-              .filterNot { it.mac.trim().equals(cleanMac, ignoreCase = true) }
-          val updatedBlacklist =
-            existingDenied +
-              MacFilterItemDto(
-                hostname = alert.hostname,
-                remark = alert.remark,
-                mac = cleanMac,
-                filterMode = "deny",
-              )
-          val res = repository.saveBlacklistMacs(currentNat, updatedBlacklist)
-          val latestNat = runCatching { repository.fetchNat() }.getOrNull() ?: currentNat
-          val latestQos = runCatching { repository.fetchQos() }.getOrNull()
-          _uiState.update {
-            it.copy(
-              isSaving = false,
-              nat = latestNat,
-              devices = latestQos?.onlineList ?: it.devices,
-              macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
-              apiLogs = repository.currentLogs(),
-            )
-          }
-          if (res.errCode == 0) {
-            preferences.updateIntruderAlertStatus(alert.mac, IntruderAlertStatus.BLOCKED)
-            IntruderNotificationHelper.cancelNotification(appContext, alert.notificationId)
-            _snackbarEvents.tryEmit("Blacklisted ${alert.displayName}")
-          } else {
-            _snackbarEvents.tryEmit("Router returned code ${res.errCode}")
-          }
-        }
-      } catch (_: SessionExpiredException) {
-        _uiState.update { it.copy(isSaving = false) }
-        handleSessionExpired()
-      } catch (e: Exception) {
-        _uiState.update { it.copy(isSaving = false) }
-        _snackbarEvents.tryEmit("Block failed: ${e.localizedMessage ?: "Error"}")
-      }
-    }
-  }
-
-  fun clearIntruderAlerts() {
-    viewModelScope.launch { preferences.clearIntruderAlerts() }
   }
 
   fun startSpeedTest() {
@@ -1444,36 +1241,10 @@ class RouterViewModel(
   }
 
   private suspend fun processSeenAndAlerts(qos: QosResponse) {
-    val state = _uiState.value
-    val filterList = qos.macFilter?.macFilterList.orEmpty()
-    if (!state.userPrefs.intruderMonitorEnabled || state.isDemoMode) {
-      preferences.mergeSeenDevices(
-        onlineList = qos.onlineList,
-        filterList = filterList,
-      )
-      return
-    }
-
-    val seenSnapshot = preferences.getSeenDevicesSnapshot()
-    val scan =
-      IntruderDetector.evaluateScan(
-        onlineList = qos.onlineList,
-        filterList = filterList,
-        knownDevices = seenSnapshot,
-        baselineInitialized = state.userPrefs.intruderBaselineInitialized,
-      )
     preferences.mergeSeenDevices(
       onlineList = qos.onlineList,
-      filterList = filterList,
-      markBaselineInitialized = scan.shouldInitializeBaseline || !state.userPrefs.intruderBaselineInitialized,
-      alertedMacs = scan.newAlerts.map { it.normalizedMac }.toSet(),
+      filterList = qos.macFilter?.macFilterList.orEmpty(),
     )
-    if (scan.newAlerts.isNotEmpty()) {
-      preferences.recordIntruderAlerts(scan.newAlerts)
-      scan.newAlerts.forEach { alert ->
-        IntruderNotificationHelper.showIntruderAlert(appContext, alert)
-      }
-    }
   }
 
   private fun recordStatusSample(status: StatusResponse) {
@@ -1614,7 +1385,7 @@ class RouterViewModel(
         runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
         _uiState.update { it.copy(isExportingConfig = false, apiLogs = repository.currentLogs()) }
         _snackbarEvents.tryEmit(
-          "Export failed: Router timed out serving RouterCfm.cfg. Pause Intruder Watch or retry."
+          "Export failed: Router timed out serving RouterCfm.cfg. Please try again."
         )
       } catch (e: Exception) {
         runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, uri) }

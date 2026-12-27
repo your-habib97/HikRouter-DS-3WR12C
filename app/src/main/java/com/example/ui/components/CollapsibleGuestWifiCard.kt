@@ -117,13 +117,13 @@ fun CollapsibleGuestWifiCard(
             Spacer(Modifier.width(10.dp))
             Column {
               Text("Guest Wi-Fi Network", style = MaterialTheme.typography.titleMedium)
-              Text(
-                text =
-                  if (guestEnabled) guestSsid24.ifBlank { "Active (2.4 GHz & 5 GHz)" }
-                  else "Tap to expand & configure guest access",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+              if (guestEnabled && guestSsid24.isNotBlank()) {
+                Text(
+                  text = guestSsid24,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
             }
           }
 
@@ -161,14 +161,7 @@ fun CollapsibleGuestWifiCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text("Enable Guest Wi-Fi", style = MaterialTheme.typography.titleSmall)
-              Text(
-                text = "Turns both 2.4 GHz & 5 GHz guest networks ON or OFF together",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
+            Text("Enable Guest Wi-Fi", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             Switch(
               checked = guestEnabled,
               onCheckedChange = onGuestEnabledChange,
@@ -182,14 +175,7 @@ fun CollapsibleGuestWifiCard(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text("Unify Guest 2.4 GHz & 5 GHz", style = MaterialTheme.typography.titleSmall)
-                Text(
-                  text = "Mirror one SSID & password onto both guest bands",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
+              Text("Unify Guest 2.4 GHz & 5 GHz", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
               Switch(
                 checked = guestUnified,
                 onCheckedChange = onGuestUnifiedChange,

@@ -94,8 +94,6 @@ private fun routeIndex(route: String?): Int {
 @Composable
 fun HikRouterApp(
   viewModel: RouterViewModel,
-  pendingRoute: String? = null,
-  onConsumePendingRoute: () -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
@@ -129,21 +127,6 @@ fun HikRouterApp(
           popUpTo(navController.graph.findStartDestination().id) { saveState = true }
           launchSingleTop = true
           restoreState = true
-        }
-      }
-
-      LaunchedEffect(pendingRoute, uiState.isAuthenticated) {
-        if (uiState.isAuthenticated && !pendingRoute.isNullOrBlank()) {
-          val validRoute =
-            when (pendingRoute) {
-              RouterRoutes.DEVICES -> RouterRoutes.DEVICES
-              RouterRoutes.TOOLS -> RouterRoutes.TOOLS
-              RouterRoutes.WIFI -> RouterRoutes.WIFI
-              RouterRoutes.INTERNET -> RouterRoutes.INTERNET
-              else -> RouterRoutes.DASHBOARD
-            }
-          navigateToTab(validRoute)
-          onConsumePendingRoute()
         }
       }
 
@@ -279,8 +262,6 @@ fun HikRouterApp(
                       onRemoveWhitelistMac = viewModel::removeWhitelistMac,
                       onSwitchMacFilterMode = viewModel::switchMacFilterMode,
                       onSetDeviceIcon = viewModel::setDeviceIcon,
-                      onTrustAlert = viewModel::trustIntruderAlert,
-                      onBlockAlert = viewModel::blockIntruderAlert,
                     )
                   }
                   composable(RouterRoutes.WIFI) {
@@ -309,12 +290,6 @@ fun HikRouterApp(
                   composable(RouterRoutes.TOOLS) {
                     ToolsScreen(
                       uiState = uiState,
-                      onToggleIntruderMonitor = viewModel::setIntruderMonitorEnabled,
-                      onIntruderIntervalChange = viewModel::setIntruderPollInterval,
-                      onTrustIntruderAlert = viewModel::trustIntruderAlert,
-                      onBlockIntruderAlert = viewModel::blockIntruderAlert,
-                      onClearIntruderAlerts = viewModel::clearIntruderAlerts,
-                      onNotificationPermissionDenied = viewModel::onNotificationPermissionDenied,
                       onToggleAutoMaintenance = viewModel::toggleAutoMaintenance,
                       onPollingIntervalChange = viewModel::updatePollingInterval,
                       onChangePassword = viewModel::changeAdminPassword,

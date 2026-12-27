@@ -1,11 +1,8 @@
 package com.example.ui.screens
 
-import android.Manifest
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,22 +22,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LockReset
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -56,40 +47,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.model.IntruderAlertRecord
-import com.example.data.model.IntruderAlertStatus
-import com.example.data.repository.IntruderMonitorState
 import com.example.data.repository.PendingNativeCfgRestore
 import com.example.data.repository.RestoreBackupSummary
 import com.example.data.repository.RouterConfigBackupCodec
-import com.example.monitor.IntruderNotificationHelper
 import com.example.ui.RouterUiState
 import com.example.ui.components.TelemetryKeyValueRow
 import com.example.ui.theme.AmberUpload
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanTelemetry
-import com.example.ui.theme.EmeraldOnline
-import com.example.ui.theme.MonoDataStyle
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToolsScreen(
   uiState: RouterUiState,
-  onToggleIntruderMonitor: (Boolean) -> Unit,
-  onIntruderIntervalChange: (Int) -> Unit,
-  onTrustIntruderAlert: (IntruderAlertRecord) -> Unit,
-  onBlockIntruderAlert: (IntruderAlertRecord) -> Unit,
-  onClearIntruderAlerts: () -> Unit,
-  onNotificationPermissionDenied: () -> Unit,
   onToggleAutoMaintenance: (Boolean) -> Unit,
   onPollingIntervalChange: (Int) -> Unit,
   onChangePassword: (oldPwd: String, newPwd: String) -> Unit,
@@ -101,7 +74,6 @@ fun ToolsScreen(
   onConfirmNativeRestore: () -> Unit,
   onDismissNativeRestore: () -> Unit,
 ) {
-  val context = LocalContext.current
   val sysTools = uiState.sysTools
   var showPasswordDialog by remember { mutableStateOf(false) }
 
@@ -120,17 +92,6 @@ fun ToolsScreen(
     ) { uri ->
       if (uri != null) {
         onImportConfig(uri)
-      }
-    }
-
-  val notificationPermissionLauncher =
-    rememberLauncherForActivityResult(
-      contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-      if (granted) {
-        onToggleIntruderMonitor(true)
-      } else {
-        onNotificationPermissionDenied()
       }
     }
 
@@ -160,197 +121,13 @@ fun ToolsScreen(
     )
   }
 
-  val monitorRuntime = uiState.intruderMonitorRuntime
-  val monitorBadgeColor =
-    when {
-      !uiState.userPrefs.intruderMonitorEnabled -> MaterialTheme.colorScheme.onSurfaceVariant
-      monitorRuntime.state == IntruderMonitorState.ACTIVE -> EmeraldOnline
-      monitorRuntime.state == IntruderMonitorState.PAUSED_SESSION_LIMIT -> CoralAlert
-      else -> AmberUpload
-    }
-  val monitorBadgeLabel =
-    when {
-      !uiState.userPrefs.intruderMonitorEnabled -> "Off"
-      monitorRuntime.state == IntruderMonitorState.OFF -> "Starting..."
-      else -> monitorRuntime.state.label
-    }
-
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     item {
-      Text("Router Tools & Watch", style = MaterialTheme.typography.headlineMedium)
-    }
-
-    // Intruder Watch Card (Foreground Live Monitor)
-    item {
-      Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        border =
-          BorderStroke(
-            width = 1.dp,
-            color =
-              if (uiState.userPrefs.intruderMonitorEnabled) {
-                monitorBadgeColor.copy(alpha = 0.6f)
-              } else {
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-              },
-          ),
-      ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Row(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Filled.Shield,
-                contentDescription = "Intruder Watch",
-                tint = if (uiState.userPrefs.intruderMonitorEnabled) monitorBadgeColor else CyanTelemetry,
-              )
-              Spacer(Modifier.width(8.dp))
-              Column {
-                Text("Intruder Watch", style = MaterialTheme.typography.titleMedium)
-                Text(
-                  text = "Alert when an unseen MAC joins Wi-Fi",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-            Switch(
-              checked = uiState.userPrefs.intruderMonitorEnabled,
-              onCheckedChange = { enable ->
-                if (!enable) {
-                  onToggleIntruderMonitor(false)
-                } else if (
-                  Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                  !IntruderNotificationHelper.hasNotificationPermission(context)
-                ) {
-                  notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                  onToggleIntruderMonitor(true)
-                }
-              },
-              modifier = Modifier.testTag("intruder_watch_switch"),
-            )
-          }
-
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Surface(
-              shape = RoundedCornerShape(50),
-              color = monitorBadgeColor.copy(alpha = 0.14f),
-            ) {
-              Text(
-                text = monitorBadgeLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = monitorBadgeColor,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-              )
-            }
-            if (monitorRuntime.lastCheckedMs > 0L) {
-              Text(
-                text = "Last check: ${formatClockTime(monitorRuntime.lastCheckedMs)}",
-                style = MonoDataStyle.copy(
-                  fontSize = MaterialTheme.typography.labelSmall.fontSize,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-              )
-            }
-          }
-
-          Text(
-            text =
-              "Runs only when toggled ON and connected over local Wi-Fi or Tailscale VPN. " +
-                "Safely pauses offline and protects DS-3WR12C's 4-session admin limit.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-
-          AnimatedVisibility(visible = uiState.userPrefs.intruderMonitorEnabled) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              if (monitorRuntime.detailMessage.isNotBlank()) {
-                Text(
-                  text = monitorRuntime.detailMessage,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = monitorBadgeColor,
-                )
-              }
-              Text("Monitor Check Interval", style = MaterialTheme.typography.labelMedium)
-              FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                listOf(30, 45, 60).forEach { sec ->
-                  FilterChip(
-                    selected = uiState.userPrefs.intruderPollIntervalSec == sec,
-                    onClick = { onIntruderIntervalChange(sec) },
-                    label = { Text("${sec}s", maxLines = 1, softWrap = false) },
-                    modifier = Modifier.testTag("intruder_interval_${sec}s"),
-                  )
-                }
-              }
-            }
-          }
-
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Filled.NotificationsActive,
-                contentDescription = null,
-                tint = AmberUpload,
-                modifier = Modifier.size(16.dp),
-              )
-              Spacer(Modifier.width(6.dp))
-              Text(
-                text = "Unknown Device Alerts (${uiState.intruderAlerts.size})",
-                style = MaterialTheme.typography.labelLarge,
-              )
-            }
-            if (uiState.intruderAlerts.isNotEmpty()) {
-              TextButton(
-                onClick = onClearIntruderAlerts,
-                modifier = Modifier.testTag("clear_intruder_alerts_button"),
-              ) {
-                Text("Clear")
-              }
-            }
-          }
-
-          if (uiState.intruderAlerts.isEmpty()) {
-            Text(
-              text = "No unknown MAC alerts yet. Turning Intruder Watch on saves current online devices as known.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              uiState.intruderAlerts.take(8).forEach { alert ->
-                IntruderAlertRow(
-                  alert = alert,
-                  isSaving = uiState.isSaving,
-                  onTrust = { onTrustIntruderAlert(alert) },
-                  onBlock = { onBlockIntruderAlert(alert) },
-                )
-              }
-            }
-          }
-        }
-      }
+      Text("Router Tools", style = MaterialTheme.typography.headlineMedium)
     }
 
     // Auto Maintenance Card
@@ -374,7 +151,7 @@ fun ToolsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
               Text("Auto Maintenance", style = MaterialTheme.typography.titleMedium)
               Text(
-                text = "Auto-reboots once during 2:00–5:30 AM if traffic < 24 Kbps",
+                text = "2:00–5:30 AM idle reboot",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -390,7 +167,7 @@ fun ToolsScreen(
       }
     }
 
-    // Config Backup & Restore (.cfg) Card
+    // Backup & Restore (.cfg) Card
     item {
       Surface(
         shape = MaterialTheme.shapes.large,
@@ -402,27 +179,12 @@ fun ToolsScreen(
           Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
               imageVector = Icons.Filled.Backup,
-              contentDescription = "Configuration backup",
+              contentDescription = "Backup and restore",
               tint = CyanTelemetry,
             )
             Spacer(Modifier.width(8.dp))
-            Column {
-              Text("Config Backup (.cfg)", style = MaterialTheme.typography.titleMedium)
-              Text(
-                text = "Native DS-3WR12C RouterCfm.cfg backup & restore",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
+            Text("Backup & Restore", style = MaterialTheme.typography.titleMedium)
           }
-
-          Text(
-            text =
-              "Downloads your router's exact RouterCfm.cfg file or uploads a saved backup to restore " +
-                "(compatible with the router web UI). Restoring will reboot the router.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
 
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -530,98 +292,6 @@ fun ToolsScreen(
 }
 
 @Composable
-private fun IntruderAlertRow(
-  alert: IntruderAlertRecord,
-  isSaving: Boolean,
-  onTrust: () -> Unit,
-  onBlock: () -> Unit,
-) {
-  val statusColor =
-    when (alert.status) {
-      IntruderAlertStatus.PENDING -> AmberUpload
-      IntruderAlertStatus.TRUSTED -> EmeraldOnline
-      IntruderAlertStatus.BLOCKED -> CoralAlert
-    }
-  val statusText =
-    when (alert.status) {
-      IntruderAlertStatus.PENDING -> "Unverified"
-      IntruderAlertStatus.TRUSTED -> "Trusted"
-      IntruderAlertStatus.BLOCKED -> "Blocked"
-    }
-
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = statusColor.copy(alpha = 0.08f),
-    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.3f)),
-    modifier = Modifier.fillMaxWidth().testTag("intruder_alert_${alert.normalizedMac}"),
-  ) {
-    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-          Text(
-            text = alert.displayName,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Text(
-            text = "${alert.ip.ifBlank { "No IP" }} • ${alert.mac.uppercase()}",
-            style = MonoDataStyle.copy(
-              fontSize = MaterialTheme.typography.labelSmall.fontSize,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-        Surface(
-          shape = RoundedCornerShape(50),
-          color = statusColor.copy(alpha = 0.16f),
-        ) {
-          Text(
-            text = statusText,
-            style = MaterialTheme.typography.labelSmall,
-            color = statusColor,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-          )
-        }
-      }
-
-      if (alert.status == IntruderAlertStatus.PENDING) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          OutlinedButton(
-            onClick = onTrust,
-            enabled = !isSaving,
-            modifier = Modifier.weight(1f).height(48.dp).testTag("trust_alert_${alert.normalizedMac}"),
-          ) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = EmeraldOnline)
-            Spacer(Modifier.width(5.dp))
-            Text("Trust", maxLines = 1, softWrap = false)
-          }
-          Button(
-            onClick = onBlock,
-            enabled = !isSaving,
-            colors = ButtonDefaults.buttonColors(containerColor = CoralAlert),
-            modifier = Modifier.weight(1f).height(48.dp).testTag("block_alert_${alert.normalizedMac}"),
-          ) {
-            Icon(Icons.Filled.Block, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(5.dp))
-            Text("Block", maxLines = 1, softWrap = false)
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
 private fun ChangeRouterPasswordDialog(
   onDismiss: () -> Unit,
   onConfirm: (oldPwd: String, newPwd: String) -> Unit,
@@ -684,12 +354,6 @@ private fun RestoreBackupConfirmDialog(
     title = { Text("Restore Backup (.cfg)?") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          text = "Review the settings contained in this backup before applying them to your router:",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(4.dp))
         TelemetryKeyValueRow("Router", summary.routerLabel)
         TelemetryKeyValueRow("Firmware", summary.firmwareLabel)
         TelemetryKeyValueRow("Exported", summary.exportedAt)
@@ -745,18 +409,11 @@ private fun RestoreNativeCfgConfirmDialog(
     title = { Text("Upload & Restore RouterCfm.cfg?") },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = "This will upload the selected firmware backup directly to your router:",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         TelemetryKeyValueRow("File", pending.fileName)
         TelemetryKeyValueRow("Size", pending.sizeLabel)
         Spacer(Modifier.height(2.dp))
         Text(
-          text =
-            "All router settings will be replaced and the router will reboot automatically " +
-              "(~40 seconds). Do not turn off the router during restore.",
+          text = "Settings will be replaced and the router will reboot (~40s).",
           style = MaterialTheme.typography.bodySmall,
           color = AmberUpload,
         )
@@ -779,9 +436,4 @@ private fun RestoreNativeCfgConfirmDialog(
       }
     },
   )
-}
-
-private fun formatClockTime(timeMs: Long): String {
-  if (timeMs <= 0L) return "—"
-  return SimpleDateFormat("hh:mm:ss a", Locale.US).format(Date(timeMs))
 }

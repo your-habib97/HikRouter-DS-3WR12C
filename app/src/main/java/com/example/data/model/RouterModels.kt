@@ -186,33 +186,6 @@ data class SeenDeviceRecord(
     get() = remark.trim().ifEmpty { hostname.trim().ifEmpty { mac.uppercase() } }
 }
 
-enum class IntruderAlertStatus {
-  PENDING,
-  TRUSTED,
-  BLOCKED,
-}
-
-@JsonClass(generateAdapter = true)
-data class IntruderAlertRecord(
-  val mac: String,
-  val hostname: String = "",
-  val remark: String = "",
-  val ip: String = "",
-  val accessType: String = "wifi_2G",
-  val connectType: String = "wifi",
-  val detectedAtMs: Long = 0L,
-  val status: IntruderAlertStatus = IntruderAlertStatus.PENDING,
-) {
-  val normalizedMac: String
-    get() = mac.trim().lowercase()
-
-  val displayName: String
-    get() = remark.trim().ifEmpty { hostname.trim().ifEmpty { mac.uppercase() } }
-
-  val notificationId: Int
-    get() = (normalizedMac.hashCode() and 0x03FFFFFF) * 8 + 2000
-}
-
 @JsonClass(generateAdapter = true)
 data class QosResponse(
   val onlineList: List<OnlineDeviceDto> = emptyList(),

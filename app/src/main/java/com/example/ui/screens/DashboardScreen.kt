@@ -4,7 +4,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -23,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.LightMode
@@ -40,7 +38,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,12 +45,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.prefs.ThroughputAnimationStyle
 import com.example.ui.RouterUiState
 import com.example.ui.components.FirmwareSystemInfoDialog
 import com.example.ui.components.LiveThroughputVisualizer
@@ -226,60 +221,23 @@ fun DashboardScreen(
                 overflow = TextOverflow.Ellipsis,
               )
             }
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            FilledTonalButton(
+              onClick = onNavigateSpeedTest,
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+              modifier = Modifier.testTag("dashboard_speed_test_shortcut"),
             ) {
-              Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                modifier =
-                  Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onCycleThroughputAnimation)
-                    .testTag("dashboard_animation_cycle_button"),
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = "Switch animation style",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(14.dp),
-                  )
-                  Spacer(Modifier.width(4.dp))
-                  Text(
-                    text = "${activeAnimStyle.shortLabel} ${activeAnimStyle.ordinal + 1}/${ThroughputAnimationStyle.entries.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    softWrap = false,
-                  )
-                }
-              }
-
-              FilledTonalButton(
-                onClick = onNavigateSpeedTest,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier.testTag("dashboard_speed_test_shortcut"),
-              ) {
-                Icon(
-                  imageVector = Icons.Filled.NetworkCheck,
-                  contentDescription = "Open speed test",
-                  modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                  text = "Test",
-                  style = MaterialTheme.typography.labelMedium,
-                  maxLines = 1,
-                  softWrap = false,
-                )
-              }
+              Icon(
+                imageVector = Icons.Filled.NetworkCheck,
+                contentDescription = "Open speed test",
+                modifier = Modifier.size(14.dp),
+              )
+              Spacer(Modifier.width(4.dp))
+              Text(
+                text = "Test",
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+              )
             }
           }
 
@@ -366,8 +324,7 @@ fun DashboardScreen(
             samples = uiState.speedHistory,
             animatedDownKbps = animatedDownKbps,
             animatedUpKbps = animatedUpKbps,
-            peakDownKbps = uiState.peakDownKbps,
-            peakUpKbps = uiState.peakUpKbps,
+            onSwipeToggleStyle = onCycleThroughputAnimation,
           )
         }
       }

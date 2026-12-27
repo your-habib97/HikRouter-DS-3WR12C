@@ -4,44 +4,44 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -49,6 +49,10 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,12 +60,21 @@ import com.example.data.model.SpeedSample
 import com.example.data.prefs.ThroughputAnimationStyle
 import com.example.ui.theme.AmberUpload
 import com.example.ui.theme.CyanTelemetry
-import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.MonoDataStyle
 import com.example.util.RouterFormatters
 import kotlin.math.PI
-import kotlin.math.cos
+import kotlin.math.abs
 import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Computes Flow stream traversal speed (full lane crossings per second) from live throughput.
+ * Crawls very slowly at low/idle speeds and accelerates smoothly as throughput climbs.
+ */
+internal fun computeFlowCycleRatePerSec(kbps: Float): Float {
+  val safeKbps = kbps.coerceAtLeast(0f)
+  return (0.04f + 0.36f * sqrt(safeKbps / 1024f)).coerceIn(0.04f, 2.1f)
+}
 
 @Composable
 fun LiveThroughputVisualizer(
@@ -69,51 +82,98 @@ fun LiveThroughputVisualizer(
   samples: List<SpeedSample>,
   animatedDownKbps: Float,
   animatedUpKbps: Float,
-  peakDownKbps: Float,
-  peakUpKbps: Float,
+  onSwipeToggleStyle: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val haptic = LocalHapticFeedback.current
+  val swipeThresholdPx = with(LocalDensity.current) { 44.dp.toPx() }
+  val latestOnSwipe by rememberUpdatedState(onSwipeToggleStyle)
+  var lastSwipeDirection by remember { mutableIntStateOf(1) }
+
   Box(
     modifier =
       modifier
         .fillMaxWidth()
-        .height(152.dp)
+        .height(156.dp)
         .clip(RoundedCornerShape(16.dp))
         .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f))
-        .padding(horizontal = 12.dp, vertical = 12.dp)
+        .pointerInput(swipeThresholdPx) {
+          var dragAccumulated = 0f
+          var triggered = false
+          detectHorizontalDragGestures(
+            onDragStart = {
+              dragAccumulated = 0f
+              triggered = false
+            },
+            onDragEnd = {
+              dragAccumulated = 0f
+              triggered = false
+            },
+            onDragCancel = {
+              dragAccumulated = 0f
+              triggered = false
+            },
+            onHorizontalDrag = { change, dragAmount ->
+              if (triggered) return@detectHorizontalDragGestures
+              dragAccumulated += dragAmount
+              if (abs(dragAccumulated) >= swipeThresholdPx) {
+                triggered = true
+                lastSwipeDirection = if (dragAccumulated < 0f) 1 else -1
+                change.consume()
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                latestOnSwipe()
+              }
+            },
+          )
+        }
+        .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp)
         .testTag("throughput_visualizer_${style.storageKey}"),
   ) {
     AnimatedContent(
       targetState = style,
       transitionSpec = {
-        (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220))) togetherWith
-          fadeOut(tween(160))
+        val dir = lastSwipeDirection
+        (slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { w -> dir * (w / 3) } +
+          fadeIn(tween(260))) togetherWith
+          (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { w -> -dir * (w / 3) } +
+            fadeOut(tween(180)))
       },
-      label = "throughputStyleCrossfade",
+      modifier = Modifier.fillMaxSize().padding(bottom = 12.dp),
+      label = "throughputStyleSwipe",
     ) { activeStyle ->
       when (activeStyle) {
         ThroughputAnimationStyle.BEZIER_WAVE ->
-          BezierWaveVisualizer(samples = samples, animatedDownKbps = animatedDownKbps, animatedUpKbps = animatedUpKbps)
-        ThroughputAnimationStyle.EQUALIZER_BARS ->
-          EqualizerBarsVisualizer(samples = samples)
-        ThroughputAnimationStyle.DUAL_GAUGES ->
-          DualSpeedGaugesVisualizer(
-            downKbps = animatedDownKbps,
-            upKbps = animatedUpKbps,
-            peakDownKbps = peakDownKbps,
-            peakUpKbps = peakUpKbps,
-          )
-        ThroughputAnimationStyle.RADAR_PULSE ->
-          RadarPulseVisualizer(
-            downKbps = animatedDownKbps,
-            upKbps = animatedUpKbps,
-            peakDownKbps = peakDownKbps,
+          BezierWaveVisualizer(
+            samples = samples,
+            animatedDownKbps = animatedDownKbps,
+            animatedUpKbps = animatedUpKbps,
           )
         ThroughputAnimationStyle.DATA_FLOW ->
           DataFlowStreamVisualizer(
             downKbps = animatedDownKbps,
             upKbps = animatedUpKbps,
           )
+      }
+    }
+
+    // Minimal two-dot page indicator (no button, no text)
+    Row(
+      modifier = Modifier.align(Alignment.BottomCenter),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      ThroughputAnimationStyle.entries.forEach { item ->
+        val isSelected = item == style
+        Box(
+          modifier =
+            Modifier
+              .size(width = if (isSelected) 16.dp else 5.dp, height = 5.dp)
+              .clip(CircleShape)
+              .background(
+                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+              ),
+        )
       }
     }
   }
@@ -263,357 +323,49 @@ private fun BezierWaveVisualizer(
 }
 
 @Composable
-private fun EqualizerBarsVisualizer(samples: List<SpeedSample>) {
-  val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f)
-  val infiniteTransition = rememberInfiniteTransition(label = "eqIdle")
-  val idleSweep by
-    infiniteTransition.animateFloat(
-      initialValue = 0.25f,
-      targetValue = 0.85f,
-      animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-      label = "idleSweep",
-    )
-
-  Canvas(modifier = Modifier.fillMaxSize()) {
-    val w = size.width
-    val h = size.height
-    for (i in 1..3) {
-      val y = h * (i / 4f)
-      drawLine(
-        color = gridColor,
-        start = Offset(0f, y),
-        end = Offset(w, y),
-        strokeWidth = 1.dp.toPx(),
-      )
-    }
-
-    val slots = 16
-    val slotWidth = w / slots
-    val barWidth = (slotWidth * 0.30f).coerceAtLeast(3.dp.toPx())
-    val gap = (slotWidth * 0.08f).coerceAtLeast(1.5.dp.toPx())
-    val corner = CornerRadius(barWidth / 2f, barWidth / 2f)
-
-    if (samples.isEmpty()) {
-      for (i in 0 until slots) {
-        val xCenter = i * slotWidth + slotWidth / 2f
-        val barH = h * (0.14f + 0.10f * idleSweep * ((i % 3 + 1) / 3f))
-        drawRoundRect(
-          color = CyanTelemetry.copy(alpha = 0.35f),
-          topLeft = Offset(xCenter - barWidth - gap / 2f, h - barH),
-          size = Size(barWidth, barH),
-          cornerRadius = corner,
-        )
-        drawRoundRect(
-          color = AmberUpload.copy(alpha = 0.30f),
-          topLeft = Offset(xCenter + gap / 2f, h - barH * 0.65f),
-          size = Size(barWidth, barH * 0.65f),
-          cornerRadius = corner,
-        )
-      }
-    } else {
-      val padded = samples.takeLast(slots)
-      val maxVal = maxOf(padded.maxOf { maxOf(it.downKbps, it.upKbps) }, 64f) * 1.12f
-      val startOffset = slots - padded.size
-
-      padded.forEachIndexed { idx, s ->
-        val slotIndex = startOffset + idx
-        val xCenter = slotIndex * slotWidth + slotWidth / 2f
-        val isNewest = idx == padded.lastIndex
-        val downRatio = (s.downKbps / maxVal).coerceIn(0.05f, 1f)
-        val upRatio = (s.upKbps / maxVal).coerceIn(0.04f, 1f)
-        val downH = downRatio * (h - 6f)
-        val upH = upRatio * (h - 6f)
-        val alpha = if (isNewest) 1f else (0.45f + 0.45f * (idx.toFloat() / padded.size.coerceAtLeast(1)))
-
-        drawRoundRect(
-          brush =
-            Brush.verticalGradient(
-              colors = listOf(CyanTelemetry.copy(alpha = alpha), CyanTelemetry.copy(alpha = alpha * 0.45f)),
-              startY = h - downH,
-              endY = h,
-            ),
-          topLeft = Offset(xCenter - barWidth - gap / 2f, h - downH),
-          size = Size(barWidth, downH),
-          cornerRadius = corner,
-        )
-        drawRoundRect(
-          brush =
-            Brush.verticalGradient(
-              colors = listOf(AmberUpload.copy(alpha = alpha), AmberUpload.copy(alpha = alpha * 0.45f)),
-              startY = h - upH,
-              endY = h,
-            ),
-          topLeft = Offset(xCenter + gap / 2f, h - upH),
-          size = Size(barWidth, upH),
-          cornerRadius = corner,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun DualSpeedGaugesVisualizer(
-  downKbps: Float,
-  upKbps: Float,
-  peakDownKbps: Float,
-  peakUpKbps: Float,
-) {
-  val downCeiling = maxOf(peakDownKbps * 1.15f, downKbps * 1.25f, 512f)
-  val upCeiling = maxOf(peakUpKbps * 1.15f, upKbps * 1.25f, 256f)
-  val downTargetRatio = (downKbps / downCeiling).coerceIn(0f, 1f)
-  val upTargetRatio = (upKbps / upCeiling).coerceIn(0f, 1f)
-
-  val downSweep by
-    animateFloatAsState(
-      targetValue = downTargetRatio,
-      animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
-      label = "downGaugeSweep",
-    )
-  val upSweep by
-    animateFloatAsState(
-      targetValue = upTargetRatio,
-      animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
-      label = "upGaugeSweep",
-    )
-
-  Row(
-    modifier = Modifier.fillMaxSize(),
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    GaugeDialCard(
-      label = "DOWN",
-      valueText = RouterFormatters.formatSpeedKbps(downKbps.toDouble()),
-      ratio = downSweep,
-      accent = CyanTelemetry,
-      modifier = Modifier.weight(1f).fillMaxHeight(),
-    )
-    GaugeDialCard(
-      label = "UP",
-      valueText = RouterFormatters.formatSpeedKbps(upKbps.toDouble()),
-      ratio = upSweep,
-      accent = AmberUpload,
-      modifier = Modifier.weight(1f).fillMaxHeight(),
-    )
-  }
-}
-
-@Composable
-private fun GaugeDialCard(
-  label: String,
-  valueText: String,
-  ratio: Float,
-  accent: Color,
-  modifier: Modifier = Modifier,
-) {
-  val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.32f)
-  Box(modifier = modifier, contentAlignment = Alignment.Center) {
-    Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp)) {
-      val diameter = minOf(size.width, size.height * 1.35f)
-      val strokePx = 10.dp.toPx()
-      val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter * 0.72f) / 2f)
-      val arcSize = Size(diameter, diameter)
-
-      drawArc(
-        color = trackColor,
-        startAngle = 150f,
-        sweepAngle = 240f,
-        useCenter = false,
-        topLeft = topLeft,
-        size = arcSize,
-        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-      )
-
-      val activeSweep = (240f * ratio).coerceAtLeast(4f)
-      drawArc(
-        color = accent,
-        startAngle = 150f,
-        sweepAngle = activeSweep,
-        useCenter = false,
-        topLeft = topLeft,
-        size = arcSize,
-        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-      )
-
-      val angleRad = (150f + activeSweep) * (PI / 180.0)
-      val radius = diameter / 2f
-      val center = Offset(topLeft.x + radius, topLeft.y + radius)
-      val tip =
-        Offset(
-          center.x + (radius * cos(angleRad)).toFloat(),
-          center.y + (radius * sin(angleRad)).toFloat(),
-        )
-      drawCircle(color = Color.White.copy(alpha = 0.9f), radius = 3.5.dp.toPx(), center = tip)
-    }
-
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      modifier = Modifier.padding(top = 18.dp),
-    ) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall,
-        color = accent,
-        fontWeight = FontWeight.Bold,
-      )
-      Text(
-        text = valueText,
-        style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelMedium.fontSize),
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 1,
-      )
-    }
-  }
-}
-
-@Composable
-private fun RadarPulseVisualizer(
-  downKbps: Float,
-  upKbps: Float,
-  peakDownKbps: Float,
-) {
-  val totalKbps = downKbps + upKbps
-  val intensity = (totalKbps / maxOf(peakDownKbps, 512f)).coerceIn(0.18f, 1f)
-
-  val infiniteTransition = rememberInfiniteTransition(label = "radarPulse")
-  val wavePhase by
-    infiniteTransition.animateFloat(
-      initialValue = 0f,
-      targetValue = 1f,
-      animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
-      label = "radarWavePhase",
-    )
-  val sweepAngle by
-    infiniteTransition.animateFloat(
-      initialValue = 0f,
-      targetValue = 360f,
-      animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
-      label = "radarSweepAngle",
-    )
-
-  Row(
-    modifier = Modifier.fillMaxSize(),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween,
-  ) {
-    Canvas(modifier = Modifier.weight(1f).fillMaxHeight()) {
-      val center = Offset(size.width / 2f, size.height / 2f)
-      val maxRadius = (minOf(size.width, size.height) / 2f) - 4.dp.toPx()
-
-      for (ringIdx in 0..2) {
-        val progress = (wavePhase + ringIdx / 3f) % 1f
-        val r = maxRadius * progress
-        val ringAlpha = (1f - progress) * (0.35f + 0.50f * intensity)
-        drawCircle(
-          color = CyanTelemetry.copy(alpha = ringAlpha),
-          radius = r,
-          center = center,
-          style = Stroke(width = (1.5f + 1.5f * intensity).dp.toPx()),
-        )
-      }
-
-      drawCircle(
-        color = AmberUpload.copy(alpha = 0.25f + 0.4f * (upKbps / maxOf(peakDownKbps, 256f)).coerceIn(0f, 1f)),
-        radius = maxRadius * 0.45f,
-        center = center,
-        style = Stroke(width = 1.6.dp.toPx()),
-      )
-
-      val angleRad = sweepAngle * (PI / 180.0)
-      val end =
-        Offset(
-          center.x + (maxRadius * 0.92f * cos(angleRad)).toFloat(),
-          center.y + (maxRadius * 0.92f * sin(angleRad)).toFloat(),
-        )
-      drawLine(
-        brush = Brush.linearGradient(listOf(EmeraldOnline.copy(alpha = 0.85f), Color.Transparent), center, end),
-        start = center,
-        end = end,
-        strokeWidth = 2.dp.toPx(),
-        cap = StrokeCap.Round,
-      )
-      drawCircle(color = EmeraldOnline, radius = 4.5.dp.toPx(), center = center)
-    }
-
-    Column(
-      modifier = Modifier.padding(end = 6.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-      horizontalAlignment = Alignment.End,
-    ) {
-      Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = CyanTelemetry.copy(alpha = 0.14f),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Box(Modifier.size(7.dp).clip(CircleShape).background(CyanTelemetry))
-          Spacer(Modifier.width(6.dp))
-          Text(
-            text = "RX ${RouterFormatters.formatSpeedKbps(downKbps.toDouble())}",
-            style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-        }
-      }
-      Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = AmberUpload.copy(alpha = 0.14f),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Box(Modifier.size(7.dp).clip(CircleShape).background(AmberUpload))
-          Spacer(Modifier.width(6.dp))
-          Text(
-            text = "TX ${RouterFormatters.formatSpeedKbps(upKbps.toDouble())}",
-            style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-        }
-      }
-    }
-  }
-}
-
-@Composable
 private fun DataFlowStreamVisualizer(
   downKbps: Float,
   upKbps: Float,
 ) {
-  val infiniteTransition = rememberInfiniteTransition(label = "dataFlow")
-  val flowPhase by
-    infiniteTransition.animateFloat(
-      initialValue = 0f,
-      targetValue = 1f,
-      animationSpec = infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart),
-      label = "dataFlowPhase",
-    )
+  var downPhase by remember { mutableFloatStateOf(0f) }
+  var upPhase by remember { mutableFloatStateOf(0f) }
+  val latestDownKbps by rememberUpdatedState(downKbps)
+  val latestUpKbps by rememberUpdatedState(upKbps)
 
-  val downActivity = (downKbps / 1024f).coerceIn(0.15f, 1f)
-  val upActivity = (upKbps / 512f).coerceIn(0.12f, 1f)
+  LaunchedEffect(Unit) {
+    var lastNanos = 0L
+    while (true) {
+      withFrameNanos { now ->
+        if (lastNanos != 0L) {
+          val dtSec = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.08f)
+          downPhase = (downPhase + dtSec * computeFlowCycleRatePerSec(latestDownKbps)) % 1f
+          upPhase = (upPhase + dtSec * computeFlowCycleRatePerSec(latestUpKbps)) % 1f
+        }
+        lastNanos = now
+      }
+    }
+  }
+
+  val downActivity = (sqrt(downKbps.coerceAtLeast(0f) / 1024f) * 0.48f).coerceIn(0.12f, 1f)
+  val upActivity = (sqrt(upKbps.coerceAtLeast(0f) / 512f) * 0.48f).coerceIn(0.12f, 1f)
 
   Column(
     modifier = Modifier.fillMaxSize().padding(vertical = 4.dp),
     verticalArrangement = Arrangement.SpaceEvenly,
   ) {
     DataFlowLane(
-      label = "WAN -> Device (Download)",
+      label = "Download",
       speedText = RouterFormatters.formatSpeedKbps(downKbps.toDouble()),
       accent = CyanTelemetry,
-      phase = flowPhase,
+      phase = downPhase,
       reverse = false,
       activity = downActivity,
     )
     DataFlowLane(
-      label = "Device -> WAN (Upload)",
+      label = "Upload",
       speedText = RouterFormatters.formatSpeedKbps(upKbps.toDouble()),
       accent = AmberUpload,
-      phase = flowPhase,
+      phase = upPhase,
       reverse = true,
       activity = upActivity,
     )
@@ -665,7 +417,7 @@ private fun DataFlowLane(
         val raw = (phase + i / packetCount.toFloat()) % 1f
         val t = if (reverse) 1f - raw else raw
         val x = w * t
-        val packetLen = (14f + 16f * activity).dp.toPx()
+        val packetLen = (12f + 18f * activity).dp.toPx()
         val halfLen = (packetLen / 2f).coerceAtMost(w * 0.1f)
         val x0 = (x - halfLen).coerceIn(0f, w)
         val x1 = (x + halfLen).coerceIn(0f, w)

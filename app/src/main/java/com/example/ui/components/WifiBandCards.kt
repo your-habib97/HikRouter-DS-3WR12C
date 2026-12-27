@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -85,7 +84,6 @@ fun BandConfigCard(
   signalPower: String,
   signalPowerOptions: List<String>,
   onSignalPowerChange: (String) -> Unit,
-  onShareQr: () -> Unit,
 ) {
   var showPwd by remember { mutableStateOf(false) }
   var advancedExpanded by remember { mutableStateOf(false) }
@@ -151,14 +149,6 @@ fun BandConfigCard(
         modifier = Modifier.fillMaxWidth().testTag("wifi_${tagPrefix}_password_input"),
       )
 
-      val summaryParts = buildList {
-        add(securityLabel(securityMode))
-        add(if (channel == "auto") "Ch Auto ($currentChannel)" else "Ch $channel")
-        add(bandwidthLabel(bandwidth, bandwidthAutoLabel))
-        if (signalPower.isNotBlank()) add("Signal ${signalPower.replaceFirstChar { it.uppercase() }}")
-        if (hideSsid) add("Hidden")
-      }
-
       Surface(
         onClick = { advancedExpanded = !advancedExpanded },
         shape = RoundedCornerShape(12.dp),
@@ -181,14 +171,7 @@ fun BandConfigCard(
               modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(8.dp))
-            Column {
-              Text("Advanced", style = MaterialTheme.typography.titleSmall)
-              Text(
-                text = summaryParts.joinToString(" • "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
+            Text("Advanced", style = MaterialTheme.typography.titleSmall)
           }
           Icon(
             imageVector = if (advancedExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -309,15 +292,6 @@ fun BandConfigCard(
           }
         }
       }
-
-      OutlinedButton(
-        onClick = onShareQr,
-        modifier = Modifier.fillMaxWidth().testTag("wifi_${tagPrefix}_share_qr_button"),
-      ) {
-        Icon(Icons.Filled.QrCode2, contentDescription = null, modifier = Modifier.size(17.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("Show Scannable Wi-Fi QR Code", maxLines = 1, softWrap = false)
-      }
     }
   }
 }
@@ -326,7 +300,6 @@ fun BandConfigCard(
 @Composable
 fun UnifiedSecondaryRadioCard(
   bandTitle: String,
-  subtitle: String,
   channel: String,
   channelOptions: List<String>,
   onChannelChange: (String) -> Unit,
@@ -360,18 +333,7 @@ fun UnifiedSecondaryRadioCard(
           Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
-            Column {
-              Text(bandTitle, style = MaterialTheme.typography.titleMedium)
-              Text(
-                text =
-                  "$subtitle • ${
-                    if (channel == "auto") "Ch Auto ($currentChannel)" else "Ch $channel"
-                  } • ${bandwidthLabel(bandwidth, bandwidthAutoLabel)}" +
-                    if (signalPower.isNotBlank()) " • Signal ${signalPower.replaceFirstChar { it.uppercase() }}" else "",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
+            Text(bandTitle, style = MaterialTheme.typography.titleMedium)
           }
           Icon(
             imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -488,14 +450,7 @@ fun RadioSignalPowerCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text("Beamforming", style = MaterialTheme.typography.titleSmall)
-          Text(
-            "Focus Wi-Fi signal toward connected devices",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
+        Text("Beamforming", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         Switch(
           checked = beamformingEn,
           onCheckedChange = onBeamformingChange,
@@ -510,11 +465,13 @@ fun RadioSignalPowerCard(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text("WPS", style = MaterialTheme.typography.titleSmall)
-          Text(
-            text = if (wpsEn) "PIN: ${wpsPin.ifBlank { "—" }}" else "Enable & save to use PBC or PIN",
-            style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+          if (wpsEn && wpsPin.isNotBlank()) {
+            Text(
+              text = "PIN: $wpsPin",
+              style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
         Switch(
           checked = wpsEn,
@@ -538,14 +495,7 @@ fun RadioSignalPowerCard(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text("WPS PBC Pairing", style = MaterialTheme.typography.titleSmall)
-            Text(
-              "Start push-button pairing for new devices",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
+          Text("WPS PBC Pairing", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
           OutlinedButton(
             onClick = onTriggerWpsPbc,
             enabled = !isSaving,

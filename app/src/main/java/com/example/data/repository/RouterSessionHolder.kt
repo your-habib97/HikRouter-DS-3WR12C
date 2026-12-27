@@ -5,30 +5,11 @@ import com.example.data.network.AuthResult
 import com.example.data.network.RouterApiClient
 import com.example.data.network.SessionExpiredException
 import com.example.data.prefs.RouterPreferences
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-enum class IntruderMonitorState(val label: String) {
-  OFF("Off"),
-  ACTIVE("Active"),
-  PAUSED_NETWORK("Paused (No Wi-Fi / VPN)"),
-  PAUSED_SESSION_LIMIT("Paused (Session Limit)"),
-  UNREACHABLE("Paused (Router Unreachable)"),
-  NEEDS_PASSWORD("Paused (No Saved Password)"),
-}
-
-data class IntruderMonitorRuntime(
-  val state: IntruderMonitorState = IntruderMonitorState.OFF,
-  val lastCheckedMs: Long = 0L,
-  val detailMessage: String = "",
-)
-
 /**
- * Shared singleton session holder so the UI ViewModel, Foreground Monitor Service,
- * and notification action receiver reuse the exact same DS-3WR12C session cookie
+ * Shared singleton session holder so the UI ViewModel reuses a single DS-3WR12C session cookie
  * without consuming extra slots out of the router's 4-session limit.
  */
 object RouterSessionHolder {
@@ -36,9 +17,6 @@ object RouterSessionHolder {
   private val apiClient = RouterApiClient()
   val repository = RouterRepository(apiClient)
   val sessionMutex = Mutex()
-
-  private val _monitorRuntime = MutableStateFlow(IntruderMonitorRuntime())
-  val monitorRuntime: StateFlow<IntruderMonitorRuntime> = _monitorRuntime.asStateFlow()
 
   @Volatile
   private var preferencesInstance: RouterPreferences? = null
@@ -49,19 +27,6 @@ object RouterSessionHolder {
         preferencesInstance = it
       }
     }
-  }
-
-  fun updateMonitorRuntime(
-    state: IntruderMonitorState,
-    lastCheckedMs: Long = _monitorRuntime.value.lastCheckedMs,
-    detailMessage: String = "",
-  ) {
-    _monitorRuntime.value =
-      IntruderMonitorRuntime(
-        state = state,
-        lastCheckedMs = lastCheckedMs,
-        detailMessage = detailMessage,
-      )
   }
 
   suspend fun <T> withAuthenticatedSession(

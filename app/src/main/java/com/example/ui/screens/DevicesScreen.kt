@@ -88,8 +88,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.IntruderAlertRecord
-import com.example.data.model.IntruderAlertStatus
 import com.example.data.model.MacFilterItemDto
 import com.example.data.model.OnlineDeviceDto
 import com.example.data.model.SeenDeviceRecord
@@ -130,8 +128,6 @@ fun DevicesScreen(
   onRemoveWhitelistMac: (MacFilterItemDto) -> Unit,
   onSwitchMacFilterMode: (targetMode: String) -> Unit,
   onSetDeviceIcon: (mac: String, iconType: DeviceIconType) -> Unit,
-  onTrustAlert: (IntruderAlertRecord) -> Unit,
-  onBlockAlert: (IntruderAlertRecord) -> Unit,
 ) {
   var expandedDeviceMac by remember { mutableStateOf<String?>(null) }
   var iconPickerTarget by remember { mutableStateOf<IconPickerTarget?>(null) }
@@ -145,10 +141,6 @@ fun DevicesScreen(
   val onlineMacSet =
     remember(uiState.devices) {
       uiState.devices.map { it.qosListMac.trim().lowercase() }.toSet()
-    }
-  val pendingAlerts =
-    remember(uiState.intruderAlerts) {
-      uiState.intruderAlerts.filter { it.status == IntruderAlertStatus.PENDING }
     }
 
   val filteredDevices =
@@ -491,16 +483,6 @@ fun DevicesScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        if (pendingAlerts.isNotEmpty() && uiState.deviceFilter == DeviceFilter.ALL) {
-          items(pendingAlerts.take(3), key = { "pending_${it.normalizedMac}" }) { alert ->
-            PendingUnknownDeviceCard(
-              alert = alert,
-              isSaving = uiState.isSaving,
-              onTrust = { onTrustAlert(alert) },
-              onBlock = { onBlockAlert(alert) },
-            )
-          }
-        }
         if (uiState.deviceFilter == DeviceFilter.BLOCKED) {
           item(key = "mac_filter_mode_banner") {
             Surface(
@@ -727,73 +709,6 @@ fun DevicesScreen(
         iconPickerTarget = null
       },
     )
-  }
-}
-
-@Composable
-private fun PendingUnknownDeviceCard(
-  alert: IntruderAlertRecord,
-  isSaving: Boolean,
-  onTrust: () -> Unit,
-  onBlock: () -> Unit,
-) {
-  Surface(
-    shape = MaterialTheme.shapes.medium,
-    color = AmberUpload.copy(alpha = 0.10f),
-    border = BorderStroke(1.dp, AmberUpload.copy(alpha = 0.55f)),
-    modifier = Modifier.fillMaxWidth().testTag("devices_pending_alert_${alert.normalizedMac}"),
-  ) {
-    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-          Text(
-            text = "New Device: ${alert.displayName}",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Text(
-            text = "${alert.ip.ifBlank { "No IP" }} • ${alert.mac.uppercase()}",
-            style = MonoDataStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-        Surface(
-          shape = RoundedCornerShape(50),
-          color = AmberUpload.copy(alpha = 0.20f),
-        ) {
-          Text(
-            text = "Unverified",
-            style = MaterialTheme.typography.labelSmall,
-            color = AmberUpload,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-          )
-        }
-      }
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(
-          onClick = onTrust,
-          enabled = !isSaving,
-          modifier = Modifier.weight(1f).height(48.dp).testTag("devices_trust_${alert.normalizedMac}"),
-        ) {
-          Text("Trust Device", maxLines = 1, softWrap = false)
-        }
-        Button(
-          onClick = onBlock,
-          enabled = !isSaving,
-          colors = ButtonDefaults.buttonColors(containerColor = CoralAlert),
-          modifier = Modifier.weight(1f).height(48.dp).testTag("devices_block_${alert.normalizedMac}"),
-        ) {
-          Text("Block", maxLines = 1, softWrap = false)
-        }
-      }
-    }
   }
 }
 
