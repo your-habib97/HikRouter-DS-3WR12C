@@ -119,6 +119,7 @@ class RouterViewModel(
   private val speedTestEngine = SpeedTestEngine()
   private var pollingJob: Job? = null
   private var speedTestJob: Job? = null
+  private var refreshDevicesJob: Job? = null
   private var activeSessionPassword: String? = null
   private var currentWifiTimeEn: String = "false"
   private var startupAutoLoginDone = false
@@ -434,23 +435,25 @@ class RouterViewModel(
   }
 
   fun refreshDevices() {
-    viewModelScope.launch {
-      try {
-        val qos = repository.fetchQos()
-        _uiState.update {
-          it.copy(
-            devices = qos.onlineList,
-            macFilter = qos.macFilter,
-            apiLogs = repository.currentLogs(),
-          )
+    if (refreshDevicesJob?.isActive == true) return
+    refreshDevicesJob =
+      viewModelScope.launch {
+        try {
+          val qos = repository.fetchQos()
+          _uiState.update {
+            it.copy(
+              devices = qos.onlineList,
+              macFilter = qos.macFilter,
+              apiLogs = repository.currentLogs(),
+            )
+          }
+          processSeenAndAlerts(qos)
+        } catch (_: SessionExpiredException) {
+          handleSessionExpired()
+        } catch (e: Exception) {
+          _snackbarEvents.tryEmit("Failed to refresh devices: ${e.localizedMessage ?: "Error"}")
         }
-        processSeenAndAlerts(qos)
-      } catch (_: SessionExpiredException) {
-        handleSessionExpired()
-      } catch (e: Exception) {
-        _snackbarEvents.tryEmit("Failed to refresh devices: ${e.localizedMessage ?: "Error"}")
       }
-    }
   }
 
   fun updateDeviceSearch(query: String) {
@@ -1133,8 +1136,16 @@ class RouterViewModel(
     viewModelScope.launch {
       _uiState.update { it.copy(isSaving = true) }
       try {
-        repository.rebootRouter()
-        runRebootCountdownAndReconnect(seconds = 35, demoMessage = "Demo router reboot finished")
+        val res = repository.rebootRouter()
+        if (res.errCode == 100 || res.errCode == 0) {
+          runRebootCountdownAndReconnect(seconds = 35, demoMessage = "Demo router reboot finished")
+        } else {
+          _uiState.update { it.copy(isSaving = false, rebootCountdownSec = null) }
+          _snackbarEvents.tryEmit("Reboot rejected by router (errCode ${res.errCode}).")
+        }
+      } catch (_: SessionExpiredException) {
+        _uiState.update { it.copy(isSaving = false, rebootCountdownSec = null) }
+        handleSessionExpired()
       } catch (e: Exception) {
         _uiState.update { it.copy(isSaving = false, rebootCountdownSec = null) }
         _snackbarEvents.tryEmit("Reboot command error: ${e.localizedMessage ?: "Error"}")

@@ -11,7 +11,11 @@ import com.example.data.model.StokResponse
 import com.example.data.model.SysToolsResponse
 import com.example.data.model.WanResponse
 import com.example.data.model.WifiResponse
+import com.example.data.model.MacFilterDto
+import com.example.data.model.MacFilterItemDto
+import com.example.data.model.OnlineDeviceDto
 import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -26,9 +30,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.Cookie
@@ -115,6 +122,7 @@ class RouterApiClient {
       .followRedirects(true)
       .build()
 
+  private val getMutex = Mutex()
   private val logCounter = AtomicLong(1L)
   private val _apiLogs = MutableStateFlow<List<ApiLogEntry>>(emptyList())
   val apiLogs: StateFlow<List<ApiLogEntry>> = _apiLogs.asStateFlow()
@@ -438,38 +446,68 @@ class RouterApiClient {
     }
 
   private suspend inline fun <reified T> getJson(endpoint: String, query: String): T =
-    withContext(Dispatchers.IO) {
-      val url = "$baseUrl$endpoint?${System.currentTimeMillis()}&$query"
-      val raw = executeGet(url)
-      if (isSessionExpiredBody(raw)) {
-        throw SessionExpiredException()
+    getMutex.withLock {
+      withContext(Dispatchers.IO) {
+        var lastError: String? = null
+        repeat(2) { attempt ->
+          val forceFreshConnection = attempt > 0
+          val url = "$baseUrl$endpoint?${System.currentTimeMillis()}&$query"
+          val raw = executeGet(url, forceClose = forceFreshConnection)
+          if (isSessionExpiredResponse(raw)) {
+            throw SessionExpiredException()
+          }
+          val sanitized = sanitizeRouterJson(raw)
+          if (sanitized.isBlank()) {
+            lastError = "Empty response from $endpoint"
+          } else {
+            val strictParsed = parseJson<T>(sanitized)
+            if (strictParsed != null) {
+              return@withContext strictParsed
+            }
+            if (T::class == QosResponse::class) {
+              val fallback = parseQosFallback(sanitized, moshi)
+              if (fallback != null) {
+                @Suppress("UNCHECKED_CAST")
+                return@withContext fallback as T
+              }
+            }
+            val snippet =
+              sanitized
+                .replace(Regex("\\s+"), " ")
+                .take(80)
+            lastError = "Unexpected response from $endpoint ($snippet)"
+          }
+          if (attempt == 0) {
+            delay(220L)
+          }
+        }
+        throw RouterHttpException(-1, lastError ?: "Unexpected response from $endpoint")
       }
-      val actionCheck = parseJson<RouterActionResponse>(raw)
-      if (actionCheck?.errCode == 101) {
-        throw SessionExpiredException()
-      }
-      parseJson<T>(raw)
-        ?: throw RouterHttpException(-1, "Unexpected response from $endpoint")
     }
 
-  private fun executeGet(url: String): String {
+  private fun executeGet(url: String, forceClose: Boolean = false): String {
     val start = System.currentTimeMillis()
-    val request =
+    val requestBuilder =
       Request.Builder()
         .url(url)
         .get()
         .header("Accept", "application/json, text/plain, */*")
         .header("Referer", "$baseUrl/index.html")
-        .build()
+    if (forceClose) {
+      requestBuilder.header("Connection", "close")
+      requestBuilder.header("Accept-Encoding", "identity")
+    }
+    val request = requestBuilder.build()
 
-    client.newCall(request).execute().use { response ->
+    val httpClient = if (forceClose) cfgClient else client
+    httpClient.newCall(request).execute().use { response ->
       val body = response.body?.string().orEmpty()
       recordLog(
         method = "GET",
         endpoint = url.removePrefix(baseUrl),
         statusCode = response.code,
         durationMs = System.currentTimeMillis() - start,
-        requestPreview = "",
+        requestPreview = if (forceClose) "retry:close" else "",
         responsePreview = body.take(1500),
       )
       return body
@@ -583,6 +621,123 @@ class RouterApiClient {
 
     internal fun buildDownloadCfgUrl(baseUrl: String): String {
       return "${baseUrl.trimEnd('/')}/cgi-bin/DownloadCfg/RouterCfm.cfg"
+    }
+
+    internal fun sanitizeRouterJson(raw: String): String {
+      if (raw.isEmpty()) return ""
+      val sb = StringBuilder(raw.length)
+      for (ch in raw) {
+        when {
+          ch == '\uFEFF' || ch == '\u0000' -> continue
+          ch.code in 0x01..0x08 || ch.code == 0x0B || ch.code == 0x0C || ch.code in 0x0E..0x1F -> continue
+          else -> sb.append(ch)
+        }
+      }
+      return sb.toString().trim()
+    }
+
+    internal fun isSessionExpiredResponse(raw: String): Boolean {
+      if (raw.isBlank()) return false
+      if (raw.contains("login.html", ignoreCase = true) &&
+        (raw.contains("<!DOCTYPE html>", ignoreCase = true) ||
+          raw.contains("<html", ignoreCase = true) ||
+          raw.contains("<script", ignoreCase = true) ||
+          raw.contains("location", ignoreCase = true))
+      ) {
+        return true
+      }
+      return parseErrCodeValue(raw) == 101
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun parseQosFallback(raw: String, moshi: Moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()): QosResponse? {
+      val sanitized = sanitizeRouterJson(raw)
+      if (!sanitized.startsWith("{")) return null
+      val mapType = Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
+      val root =
+        try {
+          moshi.adapter<Map<String, Any?>>(mapType).lenient().fromJson(sanitized)
+        } catch (_: Exception) {
+          null
+        } ?: return null
+
+      // Must look like a QoS payload rather than an unrelated error object.
+      if (!root.containsKey("onlineList") && !root.containsKey("macFilter")) {
+        return null
+      }
+
+      fun Any?.asText(default: String = ""): String =
+        when (this) {
+          null -> default
+          is String -> this
+          is Double -> {
+            if (this % 1.0 == 0.0) this.toLong().toString() else this.toString()
+          }
+          else -> this.toString()
+        }
+
+      fun Any?.asLongOrZero(): Long =
+        when (this) {
+          is Number -> this.toLong()
+          is String -> this.trim().toLongOrNull() ?: this.trim().toDoubleOrNull()?.toLong() ?: 0L
+          else -> 0L
+        }
+
+      val onlineList =
+        (root["onlineList"] as? List<*>)
+          ?.mapNotNull { item ->
+            val map = item as? Map<*, *> ?: return@mapNotNull null
+            OnlineDeviceDto(
+              qosListHostname = map["qosListHostname"].asText("Unknown"),
+              qosListRemark = map["qosListRemark"].asText(""),
+              qosListIP = map["qosListIP"].asText(""),
+              qosListConnectType = map["qosListConnectType"].asText("wifi"),
+              qosListAccessType = map["qosListAccessType"].asText("wifi_2G"),
+              qosListMac = map["qosListMac"].asText(""),
+              qosListManufacturer = map["qosListManufacturer"].asText("other"),
+              qosListDownSpeed = map["qosListDownSpeed"].asText("0.00"),
+              qosListUpSpeed = map["qosListUpSpeed"].asText("0.00"),
+              qosListDownLimit = map["qosListDownLimit"].asText("0.00"),
+              qosListUpLimit = map["qosListUpLimit"].asText("0.00"),
+              qosListAccess = map["qosListAccess"].asText("true"),
+              qoslistConnectTime = map["qoslistConnetTime"].asLongOrZero(),
+            )
+          }
+          .orEmpty()
+
+      val macFilterMap = root["macFilter"] as? Map<*, *>
+      val macFilter =
+        macFilterMap?.let { mf ->
+          val items =
+            (mf["macFilterList"] as? List<*>)
+              ?.mapNotNull { entry ->
+                val e = entry as? Map<*, *> ?: return@mapNotNull null
+                MacFilterItemDto(
+                  hostname = e["hostname"].asText(""),
+                  remark = e["remark"].asText(""),
+                  mac = e["mac"].asText(""),
+                  filterMode = e["filterMode"].asText("pass"),
+                )
+              }
+              .orEmpty()
+          MacFilterDto(
+            curFilterMode = mf["curFilterMode"].asText("deny"),
+            macFilterList = items,
+          )
+        }
+
+      val errCode =
+        when (val rawErr = root["errCode"]) {
+          is Number -> rawErr.toInt()
+          is String -> rawErr.trim().toIntOrNull()
+          else -> null
+        }
+
+      return QosResponse(
+        onlineList = onlineList,
+        macFilter = macFilter,
+        errCode = errCode,
+      )
     }
 
     internal fun formatCookieHeader(cookies: List<Pair<String, String>>): String {

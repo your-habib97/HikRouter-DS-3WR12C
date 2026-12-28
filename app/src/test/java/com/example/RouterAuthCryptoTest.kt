@@ -33,6 +33,7 @@ import com.example.util.RouterFormatters
 import com.example.util.SpeedCapUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -557,7 +558,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v39",
+        appVersion = "v42",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -581,7 +582,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v39", decoded.appVersion)
+    assertEquals("v42", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 
@@ -677,5 +678,33 @@ class RouterAuthCryptoTest {
       ),
       staticCfg,
     )
+  }
+
+  @Test
+  fun rebootPayloadMatchesDs3wr12cCapture() {
+    assertEquals("/goform/sysReboot", com.example.data.repository.RouterRepository.REBOOT_ENDPOINT)
+    val params = com.example.data.repository.RouterRepository.buildRebootFormParams()
+    assertEquals(listOf("module1" to "sysOperate", "action" to "reboot"), params.entries.map { it.key to it.value })
+    val encoded = params.entries.joinToString("&") { (k, v) -> "$k=$v" }
+    assertEquals("module1=sysOperate&action=reboot", encoded)
+    assertEquals(32, encoded.length)
+  }
+
+  @Test
+  fun qosJsonSanitizationExpiryAndFallbackParserWork() {
+    assertTrue(RouterApiClient.isSessionExpiredResponse("{\"errCode\":\"101\"}"))
+    assertTrue(RouterApiClient.isSessionExpiredResponse("{\"errCode\":101}"))
+    assertTrue(RouterApiClient.isSessionExpiredResponse("<script>top.location='login.html'</script>"))
+    assertFalse(RouterApiClient.isSessionExpiredResponse("{\"onlineList\":[]}"))
+
+    val messyJson =
+      "\uFEFF{\"onlineList\":[{\"qosListHostname\":\"Shila\u0007\",\"qosListRemark\":null,\"qosListIP\":\"192.168.0.198\",\"qosListMac\":\"30:6d:f9:b1:60:a7\",\"qoslistConnetTime\":\"180\",\"qosListAccess\":\"true\"}],\"macFilter\":{\"curFilterMode\":\"pass\",\"macFilterList\":[{\"hostname\":null,\"remark\":\"Home\",\"mac\":\"30:6d:f9:b1:60:a7\",\"filterMode\":\"pass\"}]}}"
+    val parsed = RouterApiClient.parseQosFallback(messyJson)
+    assertNotNull(parsed)
+    assertEquals(1, parsed!!.onlineList.size)
+    assertEquals("Shila", parsed.onlineList[0].qosListHostname)
+    assertEquals(180L, parsed.onlineList[0].qoslistConnectTime)
+    assertEquals("pass", parsed.macFilter?.curFilterMode)
+    assertEquals(1, parsed.macFilter?.macFilterList?.size)
   }
 }

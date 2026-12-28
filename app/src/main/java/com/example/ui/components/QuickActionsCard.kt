@@ -105,7 +105,7 @@ fun QuickActionsCard(
         QuickActionTile(
           title = "Reboot Router",
           subtitle = "~35s restart",
-          badgeText = "RESET",
+          badgeText = null,
           icon = Icons.Filled.PowerSettingsNew,
           iconDescription = "Reboot router",
           accentColor = CoralAlert,
@@ -124,7 +124,7 @@ fun QuickActionsCard(
 private fun QuickActionTile(
   title: String,
   subtitle: String,
-  badgeText: String,
+  badgeText: String?,
   icon: ImageVector,
   iconDescription: String,
   accentColor: Color,
@@ -193,20 +193,22 @@ private fun QuickActionTile(
           }
         }
 
-        Surface(
-          shape = RoundedCornerShape(50),
-          color = iconTint.copy(alpha = 0.18f),
-        ) {
-          Text(
-            text = badgeText,
-            style = MonoDataStyle.copy(
-              fontSize = MaterialTheme.typography.labelSmall.fontSize,
-              fontWeight = FontWeight.Bold,
-            ),
-            color = iconTint,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-          )
+        if (!badgeText.isNullOrBlank()) {
+          Surface(
+            shape = RoundedCornerShape(50),
+            color = iconTint.copy(alpha = 0.18f),
+          ) {
+            Text(
+              text = badgeText,
+              style = MonoDataStyle.copy(
+                fontSize = MaterialTheme.typography.labelSmall.fontSize,
+                fontWeight = FontWeight.Bold,
+              ),
+              color = iconTint,
+              maxLines = 1,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+          }
         }
       }
 

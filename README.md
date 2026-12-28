@@ -1,4 +1,4 @@
-# HikRouter (`v39`)
+# HikRouter (`v42`)
 
 Native Android (Kotlin + Jetpack Compose + Material 3) router management app for the **Hikvision DS-3WR12C** (`192.168.0.1`), built to give full mobile control without needing Desktop Mode in a browser.
 
@@ -10,8 +10,8 @@ Includes a companion **Manifest V3 Auto-Login Browser Extension** (`browser-exte
 
 Download the latest APK and browser extension directly from the **[Releases](../../releases)** page:
 
-- **Android App:** `HikRouter-v39-debug.apk`
-- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v39.zip`
+- **Android App:** `HikRouter-v42-debug.apk`
+- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v42.zip`
 
 > **No Hikvision router on hand?** Install the APK and tap **Preview UI (Demo Snapshot)** on the login screen to explore all 5 tabs, live throughput charts, speed test simulation, and device management with built-in demo data.
 
@@ -21,15 +21,21 @@ Download the latest APK and browser extension directly from the **[Releases](../
 
 <table>
   <tr>
-    <td align="center"><strong>Home Dashboard</strong><br /><img src="docs/screenshots/01-home-dashboard.jpg" width="210" alt="Home Dashboard" /></td>
-    <td align="center"><strong>Devices &amp; Access</strong><br /><img src="docs/screenshots/02-devices-list.jpg" width="210" alt="Devices and Access" /></td>
-    <td align="center"><strong>QoS Speed Cap &amp; Block</strong><br /><img src="docs/screenshots/03-device-qos-sheet.jpg" width="210" alt="QoS Speed Limit Sheet" /></td>
-    <td align="center"><strong>Wi-Fi &amp; Signal Power</strong><br /><img src="docs/screenshots/04-wifi-settings.jpg" width="210" alt="Wi-Fi Settings" /></td>
+    <td align="center"><strong>Home Dashboard (Flow)</strong><br /><img src="docs/screenshots/01-home-dashboard-flow.jpg" width="210" alt="Home Dashboard Flow" /></td>
+    <td align="center"><strong>Home Dashboard (Wave)</strong><br /><img src="docs/screenshots/02-home-dashboard-wave.jpg" width="210" alt="Home Dashboard Wave" /></td>
+    <td align="center"><strong>Devices &amp; Access</strong><br /><img src="docs/screenshots/03-devices-list.jpg" width="210" alt="Devices and Access" /></td>
+    <td align="center"><strong>Inline QoS &amp; Speed Cap</strong><br /><img src="docs/screenshots/04-device-qos-inline.jpg" width="210" alt="Inline QoS Speed Limit" /></td>
   </tr>
   <tr>
-    <td align="center"><strong>Speed Test &amp; WAN</strong><br /><img src="docs/screenshots/05-internet-speedtest.jpg" width="210" alt="Internet Speed Test and WAN" /></td>
-    <td align="center"><strong>LAN &amp; IP-MAC Binding</strong><br /><img src="docs/screenshots/06-lan-ip-mac-binding.jpg" width="210" alt="LAN and IP-MAC Binding" /></td>
-    <td align="center"><strong>Tools &amp; Backup</strong><br /><img src="docs/screenshots/07-tools-intruder-watch.jpg" width="210" alt="Tools and Backup" /></td>
+    <td align="center"><strong>Whitelist &amp; Access Control</strong><br /><img src="docs/screenshots/05-whitelist-access.jpg" width="210" alt="Whitelist and Access Control" /></td>
+    <td align="center"><strong>Wi-Fi Settings</strong><br /><img src="docs/screenshots/06-wifi-settings.jpg" width="210" alt="Wi-Fi Settings" /></td>
+    <td align="center"><strong>Wi-Fi Advanced &amp; Signal</strong><br /><img src="docs/screenshots/07-wifi-advanced.jpg" width="210" alt="Wi-Fi Advanced Settings" /></td>
+    <td align="center"><strong>Guest Wi-Fi &amp; QR</strong><br /><img src="docs/screenshots/08-guest-wifi.jpg" width="210" alt="Guest Wi-Fi Network" /></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Speed Test &amp; WAN</strong><br /><img src="docs/screenshots/09-internet-speedtest-wan.jpg" width="210" alt="Internet Speed Test and WAN" /></td>
+    <td align="center"><strong>LAN &amp; IP-MAC Binding</strong><br /><img src="docs/screenshots/10-lan-ip-mac-binding.jpg" width="210" alt="LAN and IP-MAC Binding" /></td>
+    <td align="center"><strong>Router Tools &amp; Backup</strong><br /><img src="docs/screenshots/11-router-tools.jpg" width="210" alt="Router Tools and Backup" /></td>
     <td align="center"><strong>Built-in Demo Mode</strong><br /><sub>Supports both <b>Light</b> &amp; <b>Dark</b> themes, swipeable Wave &amp; Flow speed animations, and offline UI preview.</sub></td>
   </tr>
 </table>
@@ -63,9 +69,9 @@ Download the latest APK and browser extension directly from the **[Releases](../
 
 ## Browser Extension Installation (Mises Browser)
 
-1. Download `hikrouter-auto-login-v39.zip` from **[Releases](../../releases)**.
+1. Download `hikrouter-auto-login-v42.zip` from **[Releases](../../releases)**.
 2. Open **Mises Browser** -> **Menu** -> **Extensions**.
-3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v39.zip`.
+3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v42.zip`.
 4. Open **HikRouter Auto Login** from Extensions, enter your router admin password once, and tap **Save Password**.
 
 ---

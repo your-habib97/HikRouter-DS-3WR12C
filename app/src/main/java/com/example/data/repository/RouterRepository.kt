@@ -435,10 +435,21 @@ class RouterRepository(private val apiClient: RouterApiClient) {
   }
 
   suspend fun rebootRouter(): RouterActionResponse {
+    val params = buildRebootFormParams()
     if (_isDemoMode.value) {
-      demoProvider.recordDemoLog("POST", "/goform/setSysTools", "action=reboot")
+      demoProvider.recordDemoLog("POST", REBOOT_ENDPOINT, "module1=sysOperate&action=reboot")
       return RouterActionResponse(errCode = 100)
     }
-    return apiClient.postForm("/goform/setSysTools", mapOf("action" to "reboot"))
+    return apiClient.postForm(REBOOT_ENDPOINT, params)
+  }
+
+  companion object {
+    internal const val REBOOT_ENDPOINT = "/goform/sysReboot"
+
+    internal fun buildRebootFormParams(): Map<String, String> =
+      linkedMapOf(
+        "module1" to "sysOperate",
+        "action" to "reboot",
+      )
   }
 }
