@@ -127,7 +127,7 @@ fun FloatingScrubPreviewOverlay(
             isActive = true,
             playTrigger = tab.route.hashCode(),
             iconSize = 86.dp,
-            durationOverrideMs = 740,
+            durationOverrideMs = SCRUB_PREVIEW_ICON_DURATION_MS,
           )
         }
       }
@@ -162,6 +162,7 @@ fun FloatingScrubNavBar(
   var scrubFraction by remember { mutableFloatStateOf(clampedSelected.toFloat()) }
   var scrubIndex by remember { mutableIntStateOf(clampedSelected) }
   var iconPlayTrigger by remember { mutableIntStateOf(0) }
+  var isTapPlayback by remember { mutableStateOf(false) }
   var innerWidthPx by remember { mutableFloatStateOf(0f) }
   var tooltipWidthPx by remember { mutableFloatStateOf(0f) }
 
@@ -334,6 +335,7 @@ fun FloatingScrubNavBar(
                       currentIdx = xToIndex(latestX)
                       scrubIndex = currentIdx
                       scrubFraction = xToFraction(latestX)
+                      isTapPlayback = false
                       iconPlayTrigger++
                       haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                       onScrubStateChange(true, currentIdx)
@@ -346,6 +348,7 @@ fun FloatingScrubNavBar(
                       if (nextIdx != currentIdx) {
                         currentIdx = nextIdx
                         scrubIndex = nextIdx
+                        isTapPlayback = false
                         iconPlayTrigger++
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onScrubStateChange(true, nextIdx)
@@ -358,6 +361,7 @@ fun FloatingScrubNavBar(
                     isScrubbing = false
                     onScrubStateChange(false, currentIdx)
                     if (completedNormally) {
+                      isTapPlayback = false
                       iconPlayTrigger++
                       if (currentIdx != clampedSelected) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -366,6 +370,7 @@ fun FloatingScrubNavBar(
                     }
                   } else if (completedNormally) {
                     val tappedIdx = xToIndex(latestX)
+                    isTapPlayback = true
                     iconPlayTrigger++
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelectTab(tabs[tappedIdx.coerceIn(0, lastIdx)].route)
@@ -422,7 +427,11 @@ fun FloatingScrubNavBar(
                 targetValue =
                   if (isHighlighted) MaterialTheme.colorScheme.onSecondaryContainer
                   else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                animationSpec =
+                  tween(
+                    durationMillis = if (isTapPlayback) 460 else 260,
+                    easing = FastOutSlowInEasing,
+                  ),
                 label = "floating_nav_icon_tint_${tab.route}",
               )
 
@@ -437,6 +446,7 @@ fun FloatingScrubNavBar(
                     selected = isCurrent
                     contentDescription = tab.label
                     onClick(label = "Switch to ${tab.label}") {
+                      isTapPlayback = true
                       iconPlayTrigger++
                       onSelectTab(tab.route)
                       true
@@ -450,6 +460,7 @@ fun FloatingScrubNavBar(
                 isActive = isHighlighted,
                 playTrigger = if (isHighlighted) iconPlayTrigger else 0,
                 iconSize = 24.dp,
+                durationOverrideMs = if (isTapPlayback) tapTabIconDurationMs(tab.route) else null,
                 modifier = Modifier.scale(iconScale),
               )
             }

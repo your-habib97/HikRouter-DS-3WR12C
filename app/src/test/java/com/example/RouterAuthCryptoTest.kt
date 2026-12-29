@@ -558,7 +558,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v42",
+        appVersion = "v46",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -582,7 +582,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v42", decoded.appVersion)
+    assertEquals("v46", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 
@@ -695,6 +695,11 @@ class RouterAuthCryptoTest {
     assertTrue(RouterApiClient.isSessionExpiredResponse("{\"errCode\":\"101\"}"))
     assertTrue(RouterApiClient.isSessionExpiredResponse("{\"errCode\":101}"))
     assertTrue(RouterApiClient.isSessionExpiredResponse("<script>top.location='login.html'</script>"))
+    assertTrue(
+      RouterApiClient.isSessionExpiredResponse(
+        "<!DOCTYPE html> <html lang=\"en\"> <head> <meta charset=\"UTF-8\"> <meta name=\"renderer\">"
+      )
+    )
     assertFalse(RouterApiClient.isSessionExpiredResponse("{\"onlineList\":[]}"))
 
     val messyJson =
@@ -706,5 +711,23 @@ class RouterAuthCryptoTest {
     assertEquals(180L, parsed.onlineList[0].qoslistConnectTime)
     assertEquals("pass", parsed.macFilter?.curFilterMode)
     assertEquals(1, parsed.macFilter?.macFilterList?.size)
+  }
+
+  @Test
+  fun tapTabIconDurationIsAtLeastDoubleSwipeDuration() {
+    val routes =
+      listOf(
+        com.example.ui.RouterRoutes.DASHBOARD,
+        com.example.ui.RouterRoutes.DEVICES,
+        com.example.ui.RouterRoutes.WIFI,
+        com.example.ui.RouterRoutes.INTERNET,
+        com.example.ui.RouterRoutes.TOOLS,
+      )
+    for (route in routes) {
+      val swipeMs = com.example.ui.components.defaultTabIconDurationMs(route)
+      val tapMs = com.example.ui.components.tapTabIconDurationMs(route)
+      assertTrue(tapMs >= swipeMs * 2)
+      assertTrue(tapMs >= com.example.ui.components.SCRUB_PREVIEW_ICON_DURATION_MS * 2)
+    }
   }
 }

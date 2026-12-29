@@ -33,6 +33,20 @@ import kotlin.math.sin
  * - Internet: Globe rotates smoothly with meridian motion.
  * - Tools: Wrench twists back and forth like tightening a bolt.
  */
+internal const val SCRUB_PREVIEW_ICON_DURATION_MS = 740
+
+internal fun defaultTabIconDurationMs(route: String): Int =
+  when (route) {
+    RouterRoutes.INTERNET -> 860
+    RouterRoutes.TOOLS -> 680
+    RouterRoutes.WIFI -> 740
+    RouterRoutes.DEVICES -> 720
+    else -> 620
+  }
+
+internal fun tapTabIconDurationMs(route: String): Int =
+  maxOf(defaultTabIconDurationMs(route), SCRUB_PREVIEW_ICON_DURATION_MS) * 2
+
 @Composable
 fun AnimatedTabIcon(
   route: String,
@@ -47,15 +61,7 @@ fun AnimatedTabIcon(
 
   LaunchedEffect(playTrigger, isActive) {
     if (isActive) {
-      val duration =
-        durationOverrideMs
-          ?: when (route) {
-            RouterRoutes.INTERNET -> 860
-            RouterRoutes.TOOLS -> 680
-            RouterRoutes.WIFI -> 740
-            RouterRoutes.DEVICES -> 720
-            else -> 620
-          }
+      val duration = durationOverrideMs ?: defaultTabIconDurationMs(route)
       progress.snapTo(0f)
       progress.animateTo(
         targetValue = 1f,

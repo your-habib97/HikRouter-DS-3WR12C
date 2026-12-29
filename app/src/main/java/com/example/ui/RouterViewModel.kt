@@ -120,6 +120,9 @@ class RouterViewModel(
   private var pollingJob: Job? = null
   private var speedTestJob: Job? = null
   private var refreshDevicesJob: Job? = null
+  private var refreshAllJob: Job? = null
+  private var reauthJob: Job? = null
+  private var lastSilentReauthAtMs: Long = 0L
   private var activeSessionPassword: String? = null
   private var currentWifiTimeEn: String = "false"
   private var startupAutoLoginDone = false
@@ -377,7 +380,8 @@ class RouterViewModel(
   }
 
   fun refreshAllData() {
-    viewModelScope.launch { fetchAllRouterData(isInitialColdLoad = false) }
+    if (refreshAllJob?.isActive == true) return
+    refreshAllJob = viewModelScope.launch { fetchAllRouterData(isInitialColdLoad = false) }
   }
 
   private suspend fun fetchAllRouterData(isInitialColdLoad: Boolean) {
@@ -426,6 +430,8 @@ class RouterViewModel(
     } catch (_: SessionExpiredException) {
       if (isInitialColdLoad) {
         _uiState.update { it.copy(isAutoConnecting = false, isLoadingAll = false, autoConnectStatus = "") }
+      } else {
+        _uiState.update { it.copy(isLoadingAll = false) }
       }
       handleSessionExpired()
     } catch (e: Exception) {
@@ -1275,21 +1281,25 @@ class RouterViewModel(
 
   private fun handleSessionExpired() {
     pollingJob?.cancel()
-    viewModelScope.launch {
-      attemptSilentReauthOrAskPassword()
-    }
+    if (reauthJob?.isActive == true) return
+    reauthJob =
+      viewModelScope.launch {
+        attemptSilentReauthOrAskPassword()
+      }
   }
 
   private suspend fun attemptSilentReauthOrAskPassword() {
+    val now = System.currentTimeMillis()
     val saved = activeSessionPassword ?: preferences.getDecryptedPassword()
     val gw = _uiState.value.userPrefs.gatewayUrl
-    if (!saved.isNullOrEmpty()) {
+    if (!saved.isNullOrEmpty() && now - lastSilentReauthAtMs > 5_000L) {
       val authResult =
         RouterSessionHolder.sessionMutex.withLock {
           repository.login(gw, saved)
         }
       when (val res = authResult) {
         is AuthResult.Success -> {
+          lastSilentReauthAtMs = System.currentTimeMillis()
           activeSessionPassword = saved
           _uiState.update { it.copy(isAuthenticated = true, isSaving = false) }
           refreshAllData()

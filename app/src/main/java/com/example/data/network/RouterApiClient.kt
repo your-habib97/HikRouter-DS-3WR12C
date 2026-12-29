@@ -261,8 +261,6 @@ class RouterApiClient {
   suspend fun downloadRouterCfg(): ByteArray =
     withContext(Dispatchers.IO) {
       val cleanUrl = buildDownloadCfgUrl(baseUrl)
-      var lastError: Exception? = null
-
       // Attempt 1: Clean URL via dedicated fresh-socket OkHttp client (no keep-alive, no gzip).
       try {
         return@withContext downloadCfgViaOkHttp(cleanUrl)
@@ -271,21 +269,12 @@ class RouterApiClient {
       } catch (e: RouterHttpException) {
         // Retry with HttpURLConnection only on HTTP quirks that may be header-sensitive.
         if (e.errCode !in listOf(400, 404, 406, 502, 503)) throw e
-        lastError = e
-      } catch (e: Exception) {
-        lastError = e
+      } catch (_: Exception) {
+        // Fall through to raw HttpURLConnection fallback.
       }
 
       // Attempt 2: Raw HttpURLConnection fallback (browser-like GET with Connection: close).
-      try {
-        return@withContext downloadCfgViaHttpUrlConnection(cleanUrl)
-      } catch (e: SessionExpiredException) {
-        throw e
-      } catch (e: Exception) {
-        lastError = e
-      }
-
-      throw lastError ?: SocketTimeoutException("Router timed out serving RouterCfm.cfg")
+      return@withContext downloadCfgViaHttpUrlConnection(cleanUrl)
     }
 
   private fun downloadCfgViaOkHttp(url: String): ByteArray {
@@ -502,14 +491,22 @@ class RouterApiClient {
     val httpClient = if (forceClose) cfgClient else client
     httpClient.newCall(request).execute().use { response ->
       val body = response.body?.string().orEmpty()
+      val finalPath = response.request.url.encodedPath
+      val redirectedToLogin =
+        !url.contains("login", ignoreCase = true) &&
+          !url.contains("getstok", ignoreCase = true) &&
+          finalPath.contains("login", ignoreCase = true)
       recordLog(
         method = "GET",
         endpoint = url.removePrefix(baseUrl),
         statusCode = response.code,
         durationMs = System.currentTimeMillis() - start,
         requestPreview = if (forceClose) "retry:close" else "",
-        responsePreview = body.take(1500),
+        responsePreview = if (redirectedToLogin) "[redirect:$finalPath] ${body.take(300)}" else body.take(1500),
       )
+      if (redirectedToLogin) {
+        throw SessionExpiredException()
+      }
       return body
     }
   }
@@ -562,10 +559,7 @@ class RouterApiClient {
     }
   }
 
-  private fun isSessionExpiredBody(raw: String): Boolean {
-    return raw.contains("login.html", ignoreCase = true) &&
-      raw.contains("<!DOCTYPE html>", ignoreCase = true)
-  }
+  private fun isSessionExpiredBody(raw: String): Boolean = isSessionExpiredResponse(raw)
 
   private inline fun <reified T> parseJson(raw: String): T? {
     return try {
@@ -637,16 +631,22 @@ class RouterApiClient {
     }
 
     internal fun isSessionExpiredResponse(raw: String): Boolean {
-      if (raw.isBlank()) return false
-      if (raw.contains("login.html", ignoreCase = true) &&
-        (raw.contains("<!DOCTYPE html>", ignoreCase = true) ||
-          raw.contains("<html", ignoreCase = true) ||
-          raw.contains("<script", ignoreCase = true) ||
-          raw.contains("location", ignoreCase = true))
+      val trimmed = sanitizeRouterJson(raw)
+      if (trimmed.isBlank()) return false
+      if (trimmed.startsWith("<!DOCTYPE html", ignoreCase = true) ||
+        trimmed.startsWith("<html", ignoreCase = true)
       ) {
         return true
       }
-      return parseErrCodeValue(raw) == 101
+      if (trimmed.contains("login.html", ignoreCase = true) &&
+        (trimmed.contains("<!DOCTYPE html", ignoreCase = true) ||
+          trimmed.contains("<html", ignoreCase = true) ||
+          trimmed.contains("<script", ignoreCase = true) ||
+          trimmed.contains("location", ignoreCase = true))
+      ) {
+        return true
+      }
+      return parseErrCodeValue(trimmed) == 101
     }
 
     @Suppress("UNCHECKED_CAST")
