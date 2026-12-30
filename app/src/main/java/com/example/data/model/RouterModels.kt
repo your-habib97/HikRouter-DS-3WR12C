@@ -104,6 +104,7 @@ data class StatusResponse(
   val wifiBasicCfg: WifiBasicCfgDto? = null,
   val sysTime: SysTimeDto? = null,
   val hasNewSoftVersion: HasNewSoftVersionDto? = null,
+  val wifiRelay: WifiRelayDto? = null,
   val errCode: Int? = null,
 ) {
   val statistics: DeviceStatisticsDto?
@@ -299,11 +300,56 @@ data class WanBasicCfgDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class WifiRelayDto(
+  val wifiRelayType: String = "disabled",
+  val wifiRelaySSID: String = "",
+  val wifiRelayMAC: String = "",
+  val wifiRelaySecurityMode: String = "",
+  val wifiRelayChannel: String = "",
+  val wifiRelayConnectStatus: String = "",
+)
+
+@JsonClass(generateAdapter = true)
+data class WifiScanItemDto(
+  val wifiScanSSID: String = "",
+  val wifiScanMAC: String = "",
+  val wifiScanChannel: String = "",
+  val wifiScanSecurityMode: String = "",
+  val wifiScanSignalStrength: String = "-95",
+  val wifiScanChkHz: String = "24G",
+) {
+  val is5G: Boolean
+    get() = wifiScanChkHz.contains("5G", ignoreCase = true)
+
+  val isOpen: Boolean
+    get() {
+      val mode = wifiScanSecurityMode.trim()
+      return mode.isEmpty() || mode.equals("NONE", ignoreCase = true) || mode.equals("OPEN", ignoreCase = true)
+    }
+
+  val signalDbm: Int
+    get() = wifiScanSignalStrength.trim().toIntOrNull() ?: -95
+
+  val signalPercent: Int
+    get() = ((signalDbm + 95) * 100 / 45).coerceIn(0, 100)
+
+  val uniqueKey: String
+    get() = "${wifiScanMAC.trim().uppercase()}_${wifiScanChkHz.trim().uppercase()}_${wifiScanSSID}"
+}
+
+@JsonClass(generateAdapter = true)
+data class WifiRelayScanResponse(
+  val wifiScan: List<WifiScanItemDto> = emptyList(),
+  val errCode: Int? = null,
+)
+
+@JsonClass(generateAdapter = true)
 data class WanResponse(
   val lanCfg: LanCfgDto? = null,
   val wanBasicCfg: WanBasicCfgDto? = null,
   val wanAdvCfg: WanAdvCfgDto? = null,
   val internetStatus: InternetStatusDto? = null,
+  val wifiRelay: WifiRelayDto? = null,
   val errCode: Int? = null,
 )
 

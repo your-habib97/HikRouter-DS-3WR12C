@@ -32,7 +32,10 @@ import com.example.data.model.WifiBasicCfgDto
 import com.example.data.model.WifiBeamformingDto
 import com.example.data.model.WifiGuestDto
 import com.example.data.model.WifiPowerDto
+import com.example.data.model.WifiRelayDto
+import com.example.data.model.WifiRelayScanResponse
 import com.example.data.model.WifiResponse
+import com.example.data.model.WifiScanItemDto
 import com.example.data.model.WifiWpsDto
 import kotlin.random.Random
 
@@ -164,6 +167,7 @@ class DemoSnapshotProvider {
 
   private var softWare = SoftWareDto(softVersion = "V1.0.8 build250830", autoMaintenanceEn = "true")
   private var productInfo = ProductInfoDto(hasIpv6Module = "true", is_1000M = "false")
+  private var wifiRelay = WifiRelayDto(wifiRelayType = "disabled")
   private var ledEnabled: Boolean = true
   private var staticIpList =
     mutableListOf(
@@ -286,6 +290,7 @@ class DemoSnapshotProvider {
       systemInfo = systemInfo,
       wanAdvCfg = wanAdvCfg,
       wifiBasicCfg = wifiBasicCfg,
+      wifiRelay = wifiRelay,
       sysTime = SysTimeDto(sysTimeZone = "51", sysTimecurrentTime = "2026-12-15 14:40:28", sysTimeSntpType = "manual", internetState = "true"),
     )
   }
@@ -352,6 +357,7 @@ class DemoSnapshotProvider {
       wanBasicCfg = wanBasicCfg,
       wanAdvCfg = wanAdvCfg,
       internetStatus = internetStatus,
+      wifiRelay = wifiRelay,
     )
 
   fun getSysTools(): SysToolsResponse =
@@ -451,7 +457,62 @@ class DemoSnapshotProvider {
         statusWanDns1 = basic.wanDns1.ifEmpty { systemInfo.statusWanDns1 },
         statusWanDns2 = basic.wanDns2.ifEmpty { systemInfo.statusWanDns2 },
       )
+    wifiRelay = WifiRelayDto(wifiRelayType = "disabled")
     recordDemoLog("POST", "/goform/setWifiRelay", "wanType=${basic.wanType}")
+  }
+
+  fun enableApMode() {
+    wifiRelay = WifiRelayDto(wifiRelayType = "ap")
+    recordDemoLog("POST", "/goform/setWifiRelay", "module1=wifiRelay&wifiRelayType=ap")
+  }
+
+  fun getWifiScan(): WifiRelayScanResponse {
+    recordDemoLog("GET", "/goform/getWifiRelay?modules=wifiScan", "")
+    return WifiRelayScanResponse(
+      wifiScan =
+        listOf(
+          WifiScanItemDto(
+            wifiScanSSID = "Demo_Fiber_2.4G",
+            wifiScanMAC = "80:AF:CA:BA:FC:86",
+            wifiScanChannel = "7",
+            wifiScanSecurityMode = "WPAWPA2/AES",
+            wifiScanSignalStrength = "-54",
+            wifiScanChkHz = "24G",
+          ),
+          WifiScanItemDto(
+            wifiScanSSID = "Demo_Fiber_5G",
+            wifiScanMAC = "80:AF:CA:BA:FC:88",
+            wifiScanChannel = "157",
+            wifiScanSecurityMode = "WPAWPA2/AES",
+            wifiScanSignalStrength = "-58",
+            wifiScanChkHz = "5G",
+          ),
+          WifiScanItemDto(
+            wifiScanSSID = "Guest_EXT2G",
+            wifiScanMAC = "80:AF:CA:35:71:34",
+            wifiScanChannel = "4",
+            wifiScanSecurityMode = "WPA2/AES",
+            wifiScanSignalStrength = "-73",
+            wifiScanChkHz = "24G",
+          ),
+        )
+    )
+  }
+
+  fun enableWispMode(target: WifiScanItemDto) {
+    wifiRelay =
+      WifiRelayDto(
+        wifiRelayType = "wisp",
+        wifiRelaySSID = target.wifiScanSSID,
+        wifiRelayMAC = target.wifiScanMAC,
+        wifiRelaySecurityMode = target.wifiScanSecurityMode,
+        wifiRelayChannel = target.wifiScanChannel,
+      )
+    recordDemoLog(
+      "POST",
+      WanPayloadCodec.SET_WAN_ENDPOINT,
+      "module1=wifiRelay&wifiRelayType=wisp&wifiRelaySSID=${target.wifiScanSSID}&wifiRelayChkHz=${target.wifiScanChkHz}",
+    )
   }
 
   fun updateLan(updated: LanCfgDto) {

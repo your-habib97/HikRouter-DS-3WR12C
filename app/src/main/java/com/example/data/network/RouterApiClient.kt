@@ -10,6 +10,7 @@ import com.example.data.model.StatusResponse
 import com.example.data.model.StokResponse
 import com.example.data.model.SysToolsResponse
 import com.example.data.model.WanResponse
+import com.example.data.model.WifiRelayScanResponse
 import com.example.data.model.WifiResponse
 import com.example.data.model.MacFilterDto
 import com.example.data.model.MacFilterItemDto
@@ -242,6 +243,12 @@ class RouterApiClient {
     getJson(
       endpoint = "/goform/getNAT",
       query = "modules=staticIPList,IPTV,portList,ddns,dmz,upnp,lanCfg,macFilter,localhost,wifiRelay,onlineList,ping",
+    )
+
+  suspend fun getWifiScan(): WifiRelayScanResponse =
+    getJson(
+      endpoint = "/goform/getWifiRelay",
+      query = "modules=wifiScan",
     )
 
   suspend fun postForm(endpoint: String, params: Map<String, String>): RouterActionResponse =

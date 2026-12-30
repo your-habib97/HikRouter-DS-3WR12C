@@ -58,7 +58,9 @@ import com.example.data.model.OnlineDeviceDto
 import com.example.data.model.StaticIpBindingDto
 import com.example.data.model.WanAdvCfgDto
 import com.example.data.model.WanBasicCfgDto
+import com.example.data.model.WifiScanItemDto
 import com.example.ui.RouterUiState
+import com.example.ui.components.OperatingModeStatusLabel
 import com.example.ui.components.SpeedTestCard
 import com.example.ui.theme.MonoDataStyle
 import com.example.util.RouterFormatters
@@ -74,6 +76,10 @@ fun InternetScreen(
   onSaveLan: (LanCfgDto) -> Unit,
   onAddStaticBinding: (ip: String, mac: String, remark: String) -> Unit,
   onRemoveStaticBinding: (StaticIpBindingDto) -> Unit,
+  onSwitchToApMode: () -> Unit,
+  onSwitchToRouterMode: (WanBasicCfgDto) -> Unit,
+  onScanWifi: () -> Unit,
+  onSwitchToWispMode: (WifiScanItemDto, String) -> Unit,
 ) {
   val wan = uiState.wan
   val staticBindings = uiState.nat?.staticIPList.orEmpty()
@@ -82,6 +88,21 @@ fun InternetScreen(
   val baseLan = wan?.lanCfg ?: LanCfgDto()
   var showAddBindingDialog by remember { mutableStateOf(false) }
   var bindingPendingRemove by remember { mutableStateOf<StaticIpBindingDto?>(null) }
+  var showApModeConfirm by remember { mutableStateOf(false) }
+  var showRouterModeConfirm by remember { mutableStateOf(false) }
+  var showWispSetupDialog by remember { mutableStateOf(false) }
+  val activeRelay = wan?.wifiRelay ?: uiState.status?.wifiRelay
+  val activeRelayType = (activeRelay?.wifiRelayType ?: "disabled").trim().lowercase()
+  val isApModeActive = activeRelayType == "ap"
+  val isWispModeActive = activeRelayType == "wisp"
+  val isRelayModeActive = isApModeActive || isWispModeActive || activeRelayType == "client+ap"
+  val activeModeLabel =
+    when {
+      isApModeActive -> "AP Mode"
+      isWispModeActive -> "WISP Mode"
+      isRelayModeActive -> "Relay Mode"
+      else -> "Router Mode"
+    }
 
   var wanType by remember(baseWan) { mutableStateOf(baseWan.wanType.ifBlank { "pppoe" }) }
   var pppoeUser by remember(baseWan) { mutableStateOf(baseWan.wanPPPoEUser) }
@@ -145,6 +166,84 @@ fun InternetScreen(
     )
   }
 
+  if (showApModeConfirm) {
+    AlertDialog(
+      onDismissRequest = { showApModeConfirm = false },
+      title = { Text("Switch to AP Mode?") },
+      text = {
+        Text(
+          "The router will restart (~35s) and its admin address will change from 192.168.0.1 to http://hikvisionwifi.local/."
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showApModeConfirm = false
+            onSwitchToApMode()
+          },
+          modifier = Modifier.testTag("confirm_ap_mode_button"),
+        ) {
+          Text("Switch to AP Mode")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showApModeConfirm = false }) { Text("Cancel") }
+      },
+    )
+  }
+
+  if (showRouterModeConfirm) {
+    AlertDialog(
+      onDismissRequest = { showRouterModeConfirm = false },
+      title = { Text("Switch to Router Mode?") },
+      text = {
+        Text(
+          "Applies your WAN settings (${wanType.uppercase()}) and switches the router back from http://hikvisionwifi.local/ to http://192.168.0.1/."
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showRouterModeConfirm = false
+            onSwitchToRouterMode(
+              baseWan.copy(
+                wanType = wanType,
+                wanPPPoEUser = pppoeUser,
+                wanPPPoEPwd = pppoePwd,
+                wanIP = staticIp,
+                wanMask = staticMask,
+                wanGateway = staticGw,
+                wanDns1 = dns1,
+                wanDns2 = dns2,
+              )
+            )
+          },
+          modifier = Modifier.testTag("confirm_router_mode_button"),
+        ) {
+          Text("Switch to Router Mode")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showRouterModeConfirm = false }) { Text("Cancel") }
+      },
+    )
+  }
+
+  if (showWispSetupDialog) {
+    WispSetupDialog(
+      networks = uiState.wifiScanResults,
+      isScanning = uiState.isScanningWifi,
+      scanError = uiState.wifiScanError,
+      isSaving = uiState.isSaving,
+      onRefreshScan = onScanWifi,
+      onDismiss = { showWispSetupDialog = false },
+      onConfirm = { target, password ->
+        showWispSetupDialog = false
+        onSwitchToWispMode(target, password)
+      },
+    )
+  }
+
   LazyColumn(
     modifier = Modifier.fillMaxSize(),
     contentPadding = PaddingValues(16.dp),
@@ -161,6 +260,72 @@ fun InternetScreen(
         onStartTest = onStartSpeedTest,
         onStopTest = onStopSpeedTest,
       )
+    }
+
+    // Operating Mode Card (Router Mode, WISP Mode, AP Mode verified; Universal Relay pending capture)
+    item {
+      Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text("Operating Mode", style = MaterialTheme.typography.titleMedium)
+            val displayModeLabel =
+              if (uiState.isModeTransitioning) uiState.modeTransitionLabel ?: "Switching..."
+              else activeModeLabel
+            OperatingModeStatusLabel(
+              modeLabel = displayModeLabel,
+              modeKey = if (isApModeActive) "ap" else if (isWispModeActive) "wisp" else "router",
+              isTransitioning = uiState.isModeTransitioning,
+            )
+          }
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            FilterChip(
+              selected = !isRelayModeActive,
+              onClick = { if (isRelayModeActive && !uiState.isSaving) showRouterModeConfirm = true },
+              label = { Text("Router Mode", maxLines = 1, softWrap = false) },
+              modifier = Modifier.testTag("mode_router_chip"),
+            )
+            FilterChip(
+              selected = isWispModeActive,
+              onClick = { if (!uiState.isSaving) showWispSetupDialog = true },
+              label = { Text("WISP Mode", maxLines = 1, softWrap = false) },
+              modifier = Modifier.testTag("mode_wisp_chip"),
+            )
+            FilterChip(
+              selected = isApModeActive,
+              onClick = { if (!isApModeActive && !uiState.isSaving) showApModeConfirm = true },
+              label = { Text("AP Mode", maxLines = 1, softWrap = false) },
+              modifier = Modifier.testTag("mode_ap_chip"),
+            )
+          }
+          if (isRelayModeActive) {
+            Text(
+              text = "Admin panel: http://hikvisionwifi.local/",
+              style = MonoDataStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          if (isWispModeActive && !activeRelay?.wifiRelaySSID.isNullOrBlank()) {
+            Text(
+              text = "Upstream: ${activeRelay?.wifiRelaySSID}",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
     }
 
     // WAN Connection Card

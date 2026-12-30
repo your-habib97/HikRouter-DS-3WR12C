@@ -170,7 +170,19 @@ fun DashboardScreen(
             overflow = TextOverflow.Ellipsis,
           )
           Spacer(Modifier.height(5.dp))
-          StatusPillBadge(label = wanLabel, isOnline = isOnline)
+          val operatingMode =
+            (uiState.wan?.wifiRelay?.wifiRelayType
+                ?: status?.wifiRelay?.wifiRelayType
+                ?: "disabled")
+              .trim()
+              .lowercase()
+          StatusPillBadge(
+            label = wanLabel,
+            isOnline = isOnline,
+            operatingMode = operatingMode,
+            isTransitioning = uiState.isModeTransitioning,
+            transitionLabel = uiState.modeTransitionLabel,
+          )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
           IconButton(

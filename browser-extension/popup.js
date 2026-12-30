@@ -62,7 +62,12 @@
     }
     try {
       const tabs = await chrome.tabs.query({
-        url: ["http://192.168.0.1/*", "https://192.168.0.1/*"],
+        url: [
+          "http://192.168.0.1/*",
+          "https://192.168.0.1/*",
+          "http://hikvisionwifi.local/*",
+          "https://hikvisionwifi.local/*",
+        ],
       });
       const activeRouterTab = tabs.find((t) => t.active) || tabs[0];
       if (activeRouterTab && typeof activeRouterTab.id === "number") {
@@ -71,7 +76,14 @@
             chrome.tabs.reload(activeRouterTab.id);
           }
         });
-        setStatus("Triggering login on 192.168.0.1 tab...", false);
+        const host = (() => {
+          try {
+            return new URL(activeRouterTab.url || "http://192.168.0.1/").host;
+          } catch (_) {
+            return "router";
+          }
+        })();
+        setStatus(`Triggering login on ${host} tab...`, false);
       } else {
         chrome.tabs.create({ url: "http://192.168.0.1/" });
         setStatus("Opening 192.168.0.1 & logging in...", false);

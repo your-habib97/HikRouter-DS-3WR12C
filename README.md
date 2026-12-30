@@ -1,4 +1,4 @@
-# HikRouter (`v46`)
+# HikRouter (`v51`)
 
 Native Android (Kotlin + Jetpack Compose + Material 3) router management app for the **Hikvision DS-3WR12C** (`192.168.0.1`), built to give full mobile control without needing Desktop Mode in a browser.
 
@@ -10,8 +10,8 @@ Includes a companion **Manifest V3 Auto-Login Browser Extension** (`browser-exte
 
 Download the latest APK and browser extension directly from the **[Releases](../../releases)** page:
 
-- **Android App:** `HikRouter-v46-debug.apk`
-- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v46.zip`
+- **Android App:** `HikRouter-v51-debug.apk`
+- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v51.zip`
 
 > **No Hikvision router on hand?** Install the APK and tap **Preview UI (Demo Snapshot)** on the login screen to explore all 5 tabs, live throughput charts, speed test simulation, and device management with built-in demo data.
 
@@ -57,21 +57,22 @@ Download the latest APK and browser extension directly from the **[Releases](../
   - **Guest Wi-Fi** with unified/separate band support, validity (`4 hours`, `8 hours`, `Always`), shared download speed limit (`Unlimited`, `2/4/8 Mbps`, or custom), and Guest QR.
   - **Beamforming** and **WPS** (`PIN` & `Start PBC`).
 - **Internet & Network**
+  - **Operating Modes**: Switch between **Router Mode**, **WISP Mode** (live Wi-Fi scan via `GET /goform/getWifiRelay?modules=wifiScan`, `POST /goform/setWAN`, preserving UTF-8/emoji/space SSIDs), and **AP Mode** (`POST /goform/setWifiRelay`), automatically switching gateway URL and **auto-falling back** between `http://192.168.0.1/` and `http://hikvisionwifi.local/` if you switched modes from a browser.
   - Built-in multi-second speed test (warm-up + 6-sample median ping, sustained looping download, and server-confirmed upload measurement), real **WAN Connection** (`POST /goform/setWifiRelay` for PPPoE / Dynamic IP / Static IP with exact `12003030` auth-error detection), **WAN Parameters** (`POST /goform/setSysTools` with MTU presets, `Auto` / `100M` / `10M` port speed, and MAC Clone), and **LAN / DHCP / DNS** configuration.
   - **IP & MAC Binding** (`staticIPList`) to reserve fixed LAN IPs with one-tap connected device quick-fill.
 - **Tools**
   - **Backup & Restore (`RouterCfm.cfg`)** directly compatible with the Hikvision DS-3WR12C web panel (`/cgi-bin/DownloadCfg/RouterCfm.cfg` & `/cgi-bin/UploadCfg`) with automatic reboot countdown and reconnect, using Android's zero-permission document picker.
   - Dedicated **Auto Maintenance** control card, admin password change, and polling interval settings (**Firmware & System Info** opens from the Dashboard **WAN Uptime** card).
 - **Mises / Chromium Auto-Login Extension**
-  - Locally stores your router password, automatically signs in at `http://192.168.0.1/`, handles slow loads or multi-tab errors gracefully without wiping saved settings, and includes a manual **Login / Retry** popup button.
+  - Locally stores your router password, automatically signs in at `http://192.168.0.1/` and `http://hikvisionwifi.local/`, handles slow loads or multi-tab errors gracefully without wiping saved settings, and includes a manual **Login / Retry** popup button.
 
 ---
 
 ## Browser Extension Installation (Mises Browser)
 
-1. Download `hikrouter-auto-login-v46.zip` from **[Releases](../../releases)**.
+1. Download `hikrouter-auto-login-v51.zip` from **[Releases](../../releases)**.
 2. Open **Mises Browser** -> **Menu** -> **Extensions**.
-3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v46.zip`.
+3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v51.zip`.
 4. Open **HikRouter Auto Login** from Extensions, enter your router admin password once, and tap **Save Password**.
 
 ---

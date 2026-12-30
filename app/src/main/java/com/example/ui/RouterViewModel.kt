@@ -27,6 +27,7 @@ import com.example.data.model.WifiBeamformingDto
 import com.example.data.model.WifiGuestDto
 import com.example.data.model.WifiPowerDto
 import com.example.data.model.WifiResponse
+import com.example.data.model.WifiScanItemDto
 import com.example.data.model.WifiWpsDto
 import com.example.data.network.AuthResult
 import com.example.data.network.SessionExpiredException
@@ -78,6 +79,8 @@ data class RouterUiState(
   val isLoadingAll: Boolean = false,
   val isSaving: Boolean = false,
   val rebootCountdownSec: Int? = null,
+  val isModeTransitioning: Boolean = false,
+  val modeTransitionLabel: String? = null,
   val status: StatusResponse? = null,
   val speedHistory: List<SpeedSample> = emptyList(),
   val peakDownKbps: Float = 0f,
@@ -101,6 +104,9 @@ data class RouterUiState(
   val pendingRestoreBackup: RouterConfigBackup? = null,
   val pendingRestoreSummary: RestoreBackupSummary? = null,
   val pendingNativeRestore: PendingNativeCfgRestore? = null,
+  val wifiScanResults: List<WifiScanItemDto> = emptyList(),
+  val isScanningWifi: Boolean = false,
+  val wifiScanError: String? = null,
   val apiLogs: List<ApiLogEntry> = emptyList(),
 )
 
@@ -182,11 +188,21 @@ class RouterViewModel(
         )
       }
 
-      val authResult =
+      val fallbackResult =
         RouterSessionHolder.sessionMutex.withLock {
-          repository.login(gatewayUrl, savedPwd)
+          repository.loginWithFallback(gatewayUrl, savedPwd) { candidate, isFallback ->
+            if (isFallback) {
+              _uiState.update { it.copy(autoConnectStatus = "Trying $candidate...") }
+            }
+          }
         }
-      when (val result = authResult) {
+      val resolvedUrl = fallbackResult.resolvedUrl
+      if (fallbackResult.authResult !is AuthResult.Unreachable && fallbackResult.usedFallback) {
+        preferences.saveGatewayUrl(resolvedUrl)
+        _uiState.update { it.copy(userPrefs = it.userPrefs.copy(gatewayUrl = resolvedUrl)) }
+        _snackbarEvents.tryEmit("Router found at $resolvedUrl")
+      }
+      when (val result = fallbackResult.authResult) {
         is AuthResult.Success -> {
           activeSessionPassword = savedPwd
           _uiState.update {
@@ -253,7 +269,7 @@ class RouterViewModel(
               isAutoConnecting = false,
               requiresPasswordSetup = false,
               unreachableError =
-                "Cannot reach $gatewayUrl (${result.message}). Connect to router Wi-Fi and tap Retry.",
+                "Cannot reach $gatewayUrl or alternate address (${result.message}). Connect to router Wi-Fi and tap Retry.",
             )
           }
         }
@@ -284,11 +300,17 @@ class RouterViewModel(
     viewModelScope.launch {
       _uiState.update { it.copy(isLoggingIn = true, loginError = null, unreachableError = null) }
       preferences.saveGatewayUrl(normalized)
-      val authResult =
+      val fallbackResult =
         RouterSessionHolder.sessionMutex.withLock {
-          repository.login(normalized, password)
+          repository.loginWithFallback(normalized, password)
         }
-      when (val result = authResult) {
+      val resolvedUrl = fallbackResult.resolvedUrl
+      if (fallbackResult.authResult !is AuthResult.Unreachable && fallbackResult.usedFallback) {
+        preferences.saveGatewayUrl(resolvedUrl)
+        _uiState.update { it.copy(userPrefs = it.userPrefs.copy(gatewayUrl = resolvedUrl)) }
+        _snackbarEvents.tryEmit("Router found at $resolvedUrl")
+      }
+      when (val result = fallbackResult.authResult) {
         is AuthResult.Success -> {
           activeSessionPassword = password
           preferences.savePassword(password)
@@ -329,7 +351,7 @@ class RouterViewModel(
             it.copy(
               isLoggingIn = false,
               loginError =
-                "Cannot reach $normalized (${result.message}). Ensure you are connected to the router Wi-Fi.",
+                "Cannot reach $normalized or alternate address (${result.message}). Ensure you are connected to the router Wi-Fi.",
             )
           }
         }
@@ -905,10 +927,25 @@ class RouterViewModel(
   }
 
   fun saveWanSettings(basic: WanBasicCfgDto) {
+    val activeRelayType =
+      (_uiState.value.wan?.wifiRelay?.wifiRelayType
+          ?: _uiState.value.status?.wifiRelay?.wifiRelayType)
+        ?.trim()
+        ?.lowercase()
+    val wasRelayMode =
+      activeRelayType == "ap" || activeRelayType == "wisp" || activeRelayType == "client+ap"
+    if (wasRelayMode) {
+      switchToRouterMode(basic)
+      return
+    }
     viewModelScope.launch {
       _uiState.update { it.copy(isSaving = true) }
       try {
         val res = repository.saveWanConfig(basic)
+        if (res.errCode == 100) {
+          runRebootCountdownAndReconnect(seconds = 35, demoMessage = "Demo WAN connection applied")
+          return@launch
+        }
         val latestWan = repository.fetchWan()
         val latestStatus = repository.fetchStatus()
         _uiState.update {
@@ -924,10 +961,238 @@ class RouterViewModel(
           else "Router returned code ${res.errCode}"
         )
       } catch (_: SessionExpiredException) {
+        _uiState.update { it.copy(isSaving = false) }
         handleSessionExpired()
       } catch (e: Exception) {
         _uiState.update { it.copy(isSaving = false) }
         _snackbarEvents.tryEmit("Failed to apply WAN config: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun switchToRouterMode(basic: WanBasicCfgDto) {
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+          isSaving = true,
+          isModeTransitioning = true,
+          modeTransitionLabel = "Switching to Router Mode...",
+        )
+      }
+      try {
+        val res = repository.saveWanConfig(basic)
+        if (res.errCode == 0 || res.errCode == 100) {
+          if (!_uiState.value.isDemoMode) {
+            preferences.saveGatewayUrl(com.example.data.repository.WanPayloadCodec.DEFAULT_ROUTER_HOST_URL)
+            repository.setGatewayUrl(com.example.data.repository.WanPayloadCodec.DEFAULT_ROUTER_HOST_URL)
+            _uiState.update {
+              it.copy(
+                userPrefs =
+                  it.userPrefs.copy(
+                    gatewayUrl = com.example.data.repository.WanPayloadCodec.DEFAULT_ROUTER_HOST_URL
+                  )
+              )
+            }
+            _snackbarEvents.tryEmit(
+              "Switching back to Router Mode at ${com.example.data.repository.WanPayloadCodec.DEFAULT_ROUTER_HOST_URL}/"
+            )
+          }
+          runRebootCountdownAndReconnect(
+            seconds = 35,
+            demoMessage = "Demo Router Mode enabled (http://192.168.0.1/)",
+          )
+        } else {
+          _uiState.update {
+            it.copy(
+              isSaving = false,
+              rebootCountdownSec = null,
+              isModeTransitioning = false,
+              modeTransitionLabel = null,
+            )
+          }
+          _snackbarEvents.tryEmit("Router Mode rejected by router (errCode ${res.errCode}).")
+        }
+      } catch (_: SessionExpiredException) {
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            rebootCountdownSec = null,
+            isModeTransitioning = false,
+            modeTransitionLabel = null,
+          )
+        }
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            rebootCountdownSec = null,
+            isModeTransitioning = false,
+            modeTransitionLabel = null,
+          )
+        }
+        _snackbarEvents.tryEmit("Failed to switch to Router Mode: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun switchToApMode() {
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+          isSaving = true,
+          isModeTransitioning = true,
+          modeTransitionLabel = "Switching to AP Mode...",
+        )
+      }
+      try {
+        val res = repository.enableApMode()
+        if (res.errCode == 100 || res.errCode == 0) {
+          if (!_uiState.value.isDemoMode) {
+            preferences.saveGatewayUrl(com.example.data.repository.WanPayloadCodec.RELAY_MODE_HOST_URL)
+            repository.setGatewayUrl(com.example.data.repository.WanPayloadCodec.RELAY_MODE_HOST_URL)
+            _uiState.update {
+              it.copy(
+                userPrefs =
+                  it.userPrefs.copy(
+                    gatewayUrl = com.example.data.repository.WanPayloadCodec.RELAY_MODE_HOST_URL
+                  )
+              )
+            }
+            _snackbarEvents.tryEmit(
+              "AP Mode enabled. Router is restarting at ${com.example.data.repository.WanPayloadCodec.RELAY_MODE_HOST_URL}/"
+            )
+          }
+          runRebootCountdownAndReconnect(
+            seconds = 35,
+            demoMessage = "Demo AP Mode enabled (http://hikvisionwifi.local/)",
+          )
+        } else {
+          _uiState.update {
+            it.copy(
+              isSaving = false,
+              rebootCountdownSec = null,
+              isModeTransitioning = false,
+              modeTransitionLabel = null,
+            )
+          }
+          _snackbarEvents.tryEmit("AP Mode rejected by router (errCode ${res.errCode}).")
+        }
+      } catch (_: SessionExpiredException) {
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            rebootCountdownSec = null,
+            isModeTransitioning = false,
+            modeTransitionLabel = null,
+          )
+        }
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            rebootCountdownSec = null,
+            isModeTransitioning = false,
+            modeTransitionLabel = null,
+          )
+        }
+        _snackbarEvents.tryEmit("Failed to switch to AP Mode: ${e.localizedMessage ?: "Error"}")
+      }
+    }
+  }
+
+  fun scanWifiNetworks() {
+    if (_uiState.value.isScanningWifi) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isScanningWifi = true, wifiScanError = null) }
+      try {
+        val res = repository.scanWifiNetworks()
+        val sorted = res.wifiScan.sortedByDescending { it.signalDbm }
+        _uiState.update {
+          it.copy(
+            isScanningWifi = false,
+            wifiScanResults = sorted,
+            wifiScanError = null,
+            apiLogs = repository.currentLogs(),
+          )
+        }
+      } catch (_: SessionExpiredException) {
+        _uiState.update { it.copy(isScanningWifi = false) }
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update {
+          it.copy(
+            isScanningWifi = false,
+            wifiScanError = e.localizedMessage ?: "Failed to scan nearby Wi-Fi networks",
+          )
+        }
+      }
+    }
+  }
+
+  fun switchToWispMode(target: WifiScanItemDto, password: String) {
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+          isSaving = true,
+          isModeTransitioning = true,
+          modeTransitionLabel = "Switching to WISP Mode...",
+        )
+      }
+      try {
+        val res = repository.enableWispMode(target, password)
+        if (res.errCode == 100 || res.errCode == 0) {
+          if (!_uiState.value.isDemoMode) {
+            preferences.saveGatewayUrl(com.example.data.repository.WanPayloadCodec.RELAY_MODE_HOST_URL)
+            repository.setGatewayUrl(com.example.data.repository.WanPayloadCodec.RELAY_MODE_HOST_URL)
+            _uiState.update {
+              it.copy(
+                userPrefs =
+                  it.userPrefs.copy(
+                    gatewayUrl = com.example.data.repository.WanPayloadCodec.RELAY_MODE_HOST_URL
+                  )
+              )
+            }
+            _snackbarEvents.tryEmit(
+              "WISP Mode enabled. Router is restarting at ${com.example.data.repository.WanPayloadCodec.RELAY_MODE_HOST_URL}/"
+            )
+          }
+          runRebootCountdownAndReconnect(
+            seconds = 35,
+            demoMessage = "Demo WISP Mode enabled (${target.wifiScanSSID})",
+          )
+        } else {
+          _uiState.update {
+            it.copy(
+              isSaving = false,
+              rebootCountdownSec = null,
+              isModeTransitioning = false,
+              modeTransitionLabel = null,
+            )
+          }
+          _snackbarEvents.tryEmit("WISP Mode rejected by router (errCode ${res.errCode}).")
+        }
+      } catch (_: SessionExpiredException) {
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            rebootCountdownSec = null,
+            isModeTransitioning = false,
+            modeTransitionLabel = null,
+          )
+        }
+        handleSessionExpired()
+      } catch (e: Exception) {
+        _uiState.update {
+          it.copy(
+            isSaving = false,
+            rebootCountdownSec = null,
+            isModeTransitioning = false,
+            modeTransitionLabel = null,
+          )
+        }
+        _snackbarEvents.tryEmit("Failed to switch to WISP Mode: ${e.localizedMessage ?: "Error"}")
       }
     }
   }
@@ -1175,10 +1440,17 @@ class RouterViewModel(
       delay(1000L)
       _uiState.update { it.copy(rebootCountdownSec = sec - 1) }
     }
-    _uiState.update { it.copy(rebootCountdownSec = null) }
+    _uiState.update {
+      it.copy(
+        rebootCountdownSec = null,
+        isModeTransitioning = false,
+        modeTransitionLabel = null,
+      )
+    }
     if (!_uiState.value.isDemoMode) {
       attemptSilentReauthOrAskPassword()
     } else {
+      refreshAllData()
       _snackbarEvents.tryEmit(demoMessage)
     }
   }
@@ -1293,11 +1565,17 @@ class RouterViewModel(
     val saved = activeSessionPassword ?: preferences.getDecryptedPassword()
     val gw = _uiState.value.userPrefs.gatewayUrl
     if (!saved.isNullOrEmpty() && now - lastSilentReauthAtMs > 5_000L) {
-      val authResult =
+      val fallbackResult =
         RouterSessionHolder.sessionMutex.withLock {
-          repository.login(gw, saved)
+          repository.loginWithFallback(gw, saved)
         }
-      when (val res = authResult) {
+      val resolvedUrl = fallbackResult.resolvedUrl
+      if (fallbackResult.authResult !is AuthResult.Unreachable && fallbackResult.usedFallback) {
+        preferences.saveGatewayUrl(resolvedUrl)
+        _uiState.update { it.copy(userPrefs = it.userPrefs.copy(gatewayUrl = resolvedUrl)) }
+        _snackbarEvents.tryEmit("Router found at $resolvedUrl")
+      }
+      when (val res = fallbackResult.authResult) {
         is AuthResult.Success -> {
           lastSilentReauthAtMs = System.currentTimeMillis()
           activeSessionPassword = saved
@@ -1336,7 +1614,7 @@ class RouterViewModel(
             RouterUiState(
               userPrefs = it.userPrefs,
               seenDevices = it.seenDevices,
-              unreachableError = "Router unreachable at $gw. Tap Retry once connected.",
+              unreachableError = "Router unreachable at $gw or alternate address. Tap Retry once connected.",
             )
           }
           return

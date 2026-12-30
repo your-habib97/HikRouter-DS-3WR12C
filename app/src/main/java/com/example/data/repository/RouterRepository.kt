@@ -19,7 +19,9 @@ import com.example.data.model.WifiBasicCfgDto
 import com.example.data.model.WifiBeamformingDto
 import com.example.data.model.WifiGuestDto
 import com.example.data.model.WifiPowerDto
+import com.example.data.model.WifiRelayScanResponse
 import com.example.data.model.WifiResponse
+import com.example.data.model.WifiScanItemDto
 import com.example.data.model.WifiWpsDto
 import com.example.data.network.AuthResult
 import com.example.data.network.RouterApiClient
@@ -46,10 +48,49 @@ class RouterRepository(private val apiClient: RouterApiClient) {
     return if (_isDemoMode.value) demoProvider.logs() else apiClient.apiLogs.value
   }
 
+  data class LoginWithFallbackResult(
+    val resolvedUrl: String,
+    val authResult: AuthResult,
+    val usedFallback: Boolean,
+  )
+
   suspend fun login(gatewayUrl: String, plainPassword: String): AuthResult {
     _isDemoMode.value = false
     setGatewayUrl(gatewayUrl)
     return apiClient.login(plainPassword)
+  }
+
+  suspend fun loginWithFallback(
+    primaryUrl: String,
+    plainPassword: String,
+    onAttempt: ((candidateUrl: String, isFallback: Boolean) -> Unit)? = null,
+  ): LoginWithFallbackResult {
+    val candidates = WanPayloadCodec.buildGatewayCandidates(primaryUrl)
+    var primaryFailure: LoginWithFallbackResult? = null
+    for ((index, candidate) in candidates.withIndex()) {
+      val isFallback = index > 0
+      onAttempt?.invoke(candidate, isFallback)
+      val result = login(candidate, plainPassword)
+      if (result !is AuthResult.Unreachable) {
+        return LoginWithFallbackResult(
+          resolvedUrl = candidate,
+          authResult = result,
+          usedFallback = isFallback,
+        )
+      }
+      if (primaryFailure == null) {
+        primaryFailure = LoginWithFallbackResult(candidate, result, usedFallback = false)
+      }
+    }
+    // Restore original gateway URL if none of the candidates responded.
+    val normalizedPrimary = candidates.first()
+    setGatewayUrl(normalizedPrimary)
+    return primaryFailure
+      ?: LoginWithFallbackResult(
+        resolvedUrl = normalizedPrimary,
+        authResult = AuthResult.Unreachable("Router unreachable"),
+        usedFallback = false,
+      )
   }
 
   suspend fun logout() {
@@ -260,7 +301,29 @@ class RouterRepository(private val apiClient: RouterApiClient) {
       return RouterActionResponse(errCode = 0)
     }
     val params = WanPayloadCodec.buildSetWifiRelayFormParams(basic)
-    return apiClient.postForm("/goform/setWifiRelay", params)
+    return apiClient.postForm(WanPayloadCodec.SET_WIFI_RELAY_ENDPOINT, params)
+  }
+
+  suspend fun enableApMode(): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.enableApMode()
+      return RouterActionResponse(errCode = 100)
+    }
+    val params = WanPayloadCodec.buildApModeFormParams()
+    return apiClient.postForm(WanPayloadCodec.SET_WIFI_RELAY_ENDPOINT, params)
+  }
+
+  suspend fun scanWifiNetworks(): WifiRelayScanResponse {
+    return if (_isDemoMode.value) demoProvider.getWifiScan() else apiClient.getWifiScan()
+  }
+
+  suspend fun enableWispMode(target: WifiScanItemDto, password: String): RouterActionResponse {
+    if (_isDemoMode.value) {
+      demoProvider.enableWispMode(target)
+      return RouterActionResponse(errCode = 100)
+    }
+    val params = WanPayloadCodec.buildWispModeFormParams(target, password)
+    return apiClient.postForm(WanPayloadCodec.SET_WAN_ENDPOINT, params)
   }
 
   suspend fun saveWanAdvancedConfig(

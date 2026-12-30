@@ -558,7 +558,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v46",
+        appVersion = "v51",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -582,7 +582,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v46", decoded.appVersion)
+    assertEquals("v51", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 
@@ -729,5 +729,189 @@ class RouterAuthCryptoTest {
       assertTrue(tapMs >= swipeMs * 2)
       assertTrue(tapMs >= com.example.ui.components.SCRUB_PREVIEW_ICON_DURATION_MS * 2)
     }
+  }
+
+  @Test
+  fun apModePayloadMatchesDs3wr12cCapture() {
+    assertEquals("/goform/setWifiRelay", com.example.data.repository.WanPayloadCodec.SET_WIFI_RELAY_ENDPOINT)
+    assertEquals("http://hikvisionwifi.local", com.example.data.repository.WanPayloadCodec.AP_MODE_HOST_URL)
+    assertEquals("http://192.168.0.1", com.example.data.repository.WanPayloadCodec.DEFAULT_ROUTER_HOST_URL)
+    val params = com.example.data.repository.WanPayloadCodec.buildApModeFormParams()
+    assertEquals(
+      listOf("module1" to "wifiRelay", "wifiRelayType" to "ap"),
+      params.entries.map { it.key to it.value },
+    )
+    val encoded = params.entries.joinToString("&") { (k, v) -> "$k=$v" }
+    assertEquals("module1=wifiRelay&wifiRelayType=ap", encoded)
+    assertEquals(34, encoded.length)
+  }
+
+  @Test
+  fun apModeOffPayloadMatchesDs3wr12cCapture() {
+    val params =
+      com.example.data.repository.WanPayloadCodec.buildSetWifiRelayFormParams(
+        com.example.data.model.WanBasicCfgDto(
+          wanType = "pppoe",
+          wanPPPoEUser = "user@01",
+          wanPPPoEPwd = "1234",
+        )
+      )
+    assertEquals(
+      listOf(
+        "module1" to "wifiRelay",
+        "module2" to "wanBasicCfg",
+        "wifiRelayType" to "disabled",
+        "wanType" to "pppoe",
+        "wanPPPoEUser" to "user@01",
+        "wanPPPoEPwd" to "1234",
+      ),
+      params.entries.map { it.key to it.value },
+    )
+  }
+
+  @Test
+  fun wifiScanParsesUtf8BengaliEmojiAndPreservesTrailingSpace() {
+    val raw =
+      """{"wifiScan":[{"wifiScanSSID":"ফ্রী হবে না ","wifiScanMAC":"80:AF:CA:BA:FC:86","wifiScanChannel":"7","wifiScanSecurityMode":"WPAWPA2/AES","wifiScanSignalStrength":"-54","wifiScanChkHz":"24G"},{"wifiScanSSID":"not connected   🤪","wifiScanMAC":"80:AF:CA:BA:FC:88","wifiScanChannel":"157","wifiScanSecurityMode":"WPAWPA2/AES","wifiScanSignalStrength":"-58","wifiScanChkHz":"5G"}]}"""
+    val sanitized = RouterApiClient.sanitizeRouterJson(raw)
+    val moshi =
+      com.squareup.moshi.Moshi.Builder()
+        .addLast(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+        .build()
+    val parsed =
+      moshi.adapter(com.example.data.model.WifiRelayScanResponse::class.java).fromJson(sanitized)
+    assertNotNull(parsed)
+    assertEquals(2, parsed!!.wifiScan.size)
+    assertEquals("ফ্রী হবে না ", parsed.wifiScan[0].wifiScanSSID)
+    assertFalse(parsed.wifiScan[0].is5G)
+    assertEquals("not connected   🤪", parsed.wifiScan[1].wifiScanSSID)
+    assertTrue(parsed.wifiScan[1].is5G)
+    assertTrue(parsed.wifiScan[0].signalPercent > parsed.wifiScan[1].signalPercent)
+  }
+
+  @Test
+  fun wispModePayloadMatchesDs3wr12cCapture() {
+    assertEquals("/goform/setWAN", com.example.data.repository.WanPayloadCodec.SET_WAN_ENDPOINT)
+    assertEquals("http://hikvisionwifi.local", com.example.data.repository.WanPayloadCodec.RELAY_MODE_HOST_URL)
+    val target =
+      com.example.data.model.WifiScanItemDto(
+        wifiScanSSID = "TestWiFi",
+        wifiScanMAC = "B2:2E:73:A9:C3:4F",
+        wifiScanChannel = "10",
+        wifiScanSecurityMode = "WPA2/AES",
+        wifiScanSignalStrength = "-58",
+        wifiScanChkHz = "24G",
+      )
+    val params = com.example.data.repository.WanPayloadCodec.buildWispModeFormParams(target, "12345678")
+    assertEquals(
+      listOf(
+        "module1" to "wifiRelay",
+        "wifiRelayType" to "wisp",
+        "wifiRelayPwd" to "12345678",
+        "wifiRelaySSID" to "TestWiFi",
+        "wifiRelayMAC" to "B2:2E:73:A9:C3:4F",
+        "wifiRelayChannel" to "10",
+        "wifiRelaySecurityMode" to "WPA2/AES",
+        "wifiRelaySignalStrength" to "-58",
+        "wifiRelayChkHz" to "24G",
+      ),
+      params.entries.map { it.key to it.value },
+    )
+    val encoded =
+      params.entries.joinToString("&") { (k, v) ->
+        "${java.net.URLEncoder.encode(k, "UTF-8")}=${java.net.URLEncoder.encode(v, "UTF-8")}"
+      }
+    assertEquals(
+      "module1=wifiRelay&wifiRelayType=wisp&wifiRelayPwd=12345678&wifiRelaySSID=TestWiFi&wifiRelayMAC=B2%3A2E%3A73%3AA9%3AC3%3A4F&wifiRelayChannel=10&wifiRelaySecurityMode=WPA2%2FAES&wifiRelaySignalStrength=-58&wifiRelayChkHz=24G",
+      encoded,
+    )
+    assertEquals(222, encoded.length)
+  }
+
+  @Test
+  fun gatewayFallbackCandidatesOrderCorrectly() {
+    val codec = com.example.data.repository.WanPayloadCodec
+    assertEquals(
+      listOf("http://192.168.0.1", "http://hikvisionwifi.local"),
+      codec.buildGatewayCandidates("http://192.168.0.1/"),
+    )
+    assertEquals(
+      listOf("http://hikvisionwifi.local", "http://192.168.0.1"),
+      codec.buildGatewayCandidates("http://hikvisionwifi.local/"),
+    )
+    assertEquals(
+      listOf("http://192.168.1.1", "http://192.168.0.1", "http://hikvisionwifi.local"),
+      codec.buildGatewayCandidates("http://192.168.1.1"),
+    )
+    assertEquals(
+      listOf("http://192.168.0.1", "http://hikvisionwifi.local"),
+      codec.buildGatewayCandidates("   "),
+    )
+  }
+
+  @Test
+  fun statusBadgeResolvesOperatingModesAndTransition() {
+    assertEquals(
+      com.example.ui.components.StatusBadgeKind.TRANSITIONING,
+      com.example.ui.components.resolveStatusBadgeKind(
+        isOnline = true,
+        operatingMode = "ap",
+        isTransitioning = true,
+      ),
+    )
+    assertEquals(
+      com.example.ui.components.StatusBadgeKind.TRANSITIONING,
+      com.example.ui.components.resolveStatusBadgeKind(
+        isOnline = false,
+        operatingMode = "disabled",
+        isTransitioning = true,
+      ),
+    )
+    assertEquals(
+      com.example.ui.components.StatusBadgeKind.AP_MODE,
+      com.example.ui.components.resolveStatusBadgeKind(
+        isOnline = false,
+        operatingMode = "ap",
+        isTransitioning = false,
+      ),
+    )
+    assertEquals(
+      com.example.ui.components.StatusBadgeKind.WISP_MODE,
+      com.example.ui.components.resolveStatusBadgeKind(
+        isOnline = true,
+        operatingMode = "WISP",
+        isTransitioning = false,
+      ),
+    )
+    assertEquals(
+      com.example.ui.components.StatusBadgeKind.OFFLINE,
+      com.example.ui.components.resolveStatusBadgeKind(
+        isOnline = false,
+        operatingMode = "wisp",
+        isTransitioning = false,
+      ),
+    )
+    assertEquals(
+      com.example.ui.components.StatusBadgeKind.ONLINE,
+      com.example.ui.components.resolveStatusBadgeKind(
+        isOnline = true,
+        operatingMode = "disabled",
+        isTransitioning = false,
+      ),
+    )
+    assertEquals(
+      com.example.ui.components.StatusBadgeKind.OFFLINE,
+      com.example.ui.components.resolveStatusBadgeKind(
+        isOnline = false,
+        operatingMode = "disabled",
+        isTransitioning = false,
+      ),
+    )
+    assertEquals("ap", com.example.ui.components.normalizeOperatingModeKey(" AP "))
+    assertEquals("wisp", com.example.ui.components.normalizeOperatingModeKey("wisp"))
+    assertEquals("client+ap", com.example.ui.components.normalizeOperatingModeKey("client+ap"))
+    assertEquals("router", com.example.ui.components.normalizeOperatingModeKey("disabled"))
+    assertEquals("router", com.example.ui.components.normalizeOperatingModeKey(""))
+    assertTrue(com.example.ui.components.MODE_SWITCH_PULSE_DURATION_MS >= 2_000L)
   }
 }

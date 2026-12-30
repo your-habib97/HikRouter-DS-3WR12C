@@ -285,6 +285,10 @@ fun HikRouterApp(
                       onSaveLan = viewModel::saveLanSettings,
                       onAddStaticBinding = viewModel::addStaticIpBinding,
                       onRemoveStaticBinding = viewModel::removeStaticIpBinding,
+                      onSwitchToApMode = viewModel::switchToApMode,
+                      onSwitchToRouterMode = viewModel::switchToRouterMode,
+                      onScanWifi = viewModel::scanWifiNetworks,
+                      onSwitchToWispMode = viewModel::switchToWispMode,
                     )
                   }
                   composable(RouterRoutes.TOOLS) {

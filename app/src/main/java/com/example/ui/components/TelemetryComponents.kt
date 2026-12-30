@@ -1,10 +1,21 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -37,8 +48,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,8 +64,13 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,26 +128,140 @@ fun DemoModeBanner(
   }
 }
 
+enum class StatusBadgeKind {
+  ONLINE,
+  OFFLINE,
+  AP_MODE,
+  WISP_MODE,
+  TRANSITIONING,
+}
+
+internal fun resolveStatusBadgeKind(
+  isOnline: Boolean,
+  operatingMode: String,
+  isTransitioning: Boolean,
+): StatusBadgeKind {
+  if (isTransitioning) return StatusBadgeKind.TRANSITIONING
+  return when (operatingMode.trim().lowercase()) {
+    "ap" -> StatusBadgeKind.AP_MODE
+    "wisp" -> if (isOnline) StatusBadgeKind.WISP_MODE else StatusBadgeKind.OFFLINE
+    else -> if (isOnline) StatusBadgeKind.ONLINE else StatusBadgeKind.OFFLINE
+  }
+}
+
+internal fun normalizeOperatingModeKey(rawMode: String): String =
+  when (rawMode.trim().lowercase()) {
+    "ap" -> "ap"
+    "wisp" -> "wisp"
+    "client+ap" -> "client+ap"
+    else -> "router"
+  }
+
+internal const val MODE_SWITCH_PULSE_DURATION_MS = 2_400L
+
 @Composable
 fun StatusPillBadge(
   label: String,
   isOnline: Boolean,
   modifier: Modifier = Modifier,
+  operatingMode: String = "disabled",
+  isTransitioning: Boolean = false,
+  transitionLabel: String? = null,
 ) {
-  val accent = if (isOnline) EmeraldOnline else CoralAlert
-  val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-  val pulseAlpha by
-    infiniteTransition.animateFloat(
-      initialValue = 0.4f,
-      targetValue = 1f,
-      animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-      label = "pulseAlpha",
+  val modeKey = normalizeOperatingModeKey(operatingMode)
+  var lastSeenMode by remember { mutableStateOf(modeKey) }
+  var isModeBurstPulsing by remember { mutableStateOf(false) }
+
+  LaunchedEffect(modeKey) {
+    if (modeKey != lastSeenMode) {
+      lastSeenMode = modeKey
+      isModeBurstPulsing = true
+      delay(MODE_SWITCH_PULSE_DURATION_MS)
+      isModeBurstPulsing = false
+    }
+  }
+
+  val isPulsingTransition = isTransitioning || isModeBurstPulsing
+  val badgeKind = resolveStatusBadgeKind(isOnline, operatingMode, isTransitioning)
+  val targetAccent =
+    when (badgeKind) {
+      StatusBadgeKind.TRANSITIONING -> CyanTelemetry
+      StatusBadgeKind.AP_MODE -> CyanTelemetry
+      StatusBadgeKind.WISP_MODE -> EmeraldOnline
+      StatusBadgeKind.ONLINE -> EmeraldOnline
+      StatusBadgeKind.OFFLINE -> CoralAlert
+    }
+
+  val accent by
+    animateColorAsState(
+      targetValue = targetAccent,
+      animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+      label = "statusBadgeAccent",
     )
 
+  val infiniteTransition = rememberInfiniteTransition(label = "statusBadgePulse")
+  val idlePulseAlpha by
+    infiniteTransition.animateFloat(
+      initialValue = 0.45f,
+      targetValue = 1f,
+      animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+      label = "idlePulseAlpha",
+    )
+  val transitionRingProgress by
+    infiniteTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 1f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 950, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Restart,
+        ),
+      label = "transitionRingProgress",
+    )
+  val transitionDotScale by
+    infiniteTransition.animateFloat(
+      initialValue = 0.85f,
+      targetValue = 1.24f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      label = "transitionDotScale",
+    )
+  val transitionGlowWave by
+    infiniteTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 1f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      label = "transitionGlowWave",
+    )
+
+  val displayLabel =
+    when {
+      isTransitioning && !transitionLabel.isNullOrBlank() -> transitionLabel
+      badgeKind == StatusBadgeKind.AP_MODE -> "AP Mode Active"
+      else -> label
+    }
+
+  val containerAlpha = if (isPulsingTransition) 0.14f + 0.12f * transitionGlowWave else 0.14f
+  val borderAlpha = if (isPulsingTransition) 0.42f + 0.40f * transitionGlowWave else 0.4f
+  val borderWidth = if (isPulsingTransition) (1f + 0.5f * transitionGlowWave).dp else 1.dp
+
   Surface(
-    modifier = modifier,
-    color = accent.copy(alpha = 0.14f),
-    border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
+    modifier =
+      modifier
+        .animateContentSize(
+          animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+        )
+        .semantics { liveRegion = LiveRegionMode.Polite }
+        .testTag("network_status_badge"),
+    color = accent.copy(alpha = containerAlpha),
+    border = BorderStroke(borderWidth, accent.copy(alpha = borderAlpha)),
     shape = RoundedCornerShape(50),
   ) {
     Row(
@@ -136,17 +269,165 @@ fun StatusPillBadge(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Box(
+        modifier = Modifier.size(14.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        if (isPulsingTransition) {
+          Box(
+            modifier =
+              Modifier.size(8.dp)
+                .graphicsLayer {
+                  val s = 1f + 1.55f * transitionRingProgress
+                  scaleX = s
+                  scaleY = s
+                  alpha = (1f - transitionRingProgress) * 0.65f
+                }
+                .clip(CircleShape)
+                .background(accent)
+          )
+        }
+        Box(
+          modifier =
+            Modifier.size(8.dp)
+              .graphicsLayer {
+                val s = if (isPulsingTransition) transitionDotScale else 1f
+                scaleX = s
+                scaleY = s
+              }
+              .clip(CircleShape)
+              .background(
+                accent.copy(
+                  alpha =
+                    when {
+                      isPulsingTransition -> 0.85f + 0.15f * transitionGlowWave
+                      isOnline || badgeKind == StatusBadgeKind.AP_MODE -> idlePulseAlpha
+                      else -> 1f
+                    }
+                )
+              )
+        )
+      }
+      Spacer(Modifier.width(4.dp))
+      AnimatedContent(
+        targetState = displayLabel,
+        transitionSpec = {
+          (fadeIn(animationSpec = tween(260)) +
+            slideInVertically(animationSpec = tween(260)) { it / 3 })
+            .togetherWith(
+              fadeOut(animationSpec = tween(180)) +
+                slideOutVertically(animationSpec = tween(180)) { -it / 3 }
+            )
+        },
+        label = "statusBadgeLabel",
+      ) { text ->
+        Text(
+          text = text,
+          style = MaterialTheme.typography.labelMedium,
+          color = accent,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun OperatingModeStatusLabel(
+  modeLabel: String,
+  modeKey: String,
+  isTransitioning: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  var lastSeenMode by remember { mutableStateOf(modeKey) }
+  var isBurstPulsing by remember { mutableStateOf(false) }
+
+  LaunchedEffect(modeKey) {
+    if (modeKey != lastSeenMode) {
+      lastSeenMode = modeKey
+      isBurstPulsing = true
+      delay(MODE_SWITCH_PULSE_DURATION_MS)
+      isBurstPulsing = false
+    }
+  }
+
+  val pulsing = isTransitioning || isBurstPulsing
+  val targetColor =
+    if (pulsing) CyanTelemetry else MaterialTheme.colorScheme.primary
+  val accent by
+    animateColorAsState(
+      targetValue = targetColor,
+      animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+      label = "modeLabelAccent",
+    )
+
+  val infiniteTransition = rememberInfiniteTransition(label = "modeLabelPulse")
+  val ringProgress by
+    infiniteTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 1f,
+      animationSpec = infiniteRepeatable(tween(920, easing = FastOutSlowInEasing), RepeatMode.Restart),
+      label = "modeLabelRing",
+    )
+  val dotScale by
+    infiniteTransition.animateFloat(
+      initialValue = 0.85f,
+      targetValue = 1.25f,
+      animationSpec = infiniteRepeatable(tween(580, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+      label = "modeLabelDot",
+    )
+
+  Row(
+    modifier = modifier.animateContentSize().testTag("operating_mode_status_label"),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
+  ) {
+    Box(
+      modifier = Modifier.size(12.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (pulsing) {
+        Box(
+          modifier =
+            Modifier.size(6.dp)
+              .graphicsLayer {
+                val s = 1f + 1.6f * ringProgress
+                scaleX = s
+                scaleY = s
+                alpha = (1f - ringProgress) * 0.7f
+              }
+              .clip(CircleShape)
+              .background(accent)
+        )
+      }
+      Box(
         modifier =
-          Modifier.size(8.dp)
+          Modifier.size(6.dp)
+            .graphicsLayer {
+              val s = if (pulsing) dotScale else 1f
+              scaleX = s
+              scaleY = s
+            }
             .clip(CircleShape)
-            .background(accent.copy(alpha = if (isOnline) pulseAlpha else 1f))
+            .background(accent)
       )
-      Spacer(Modifier.width(6.dp))
+    }
+    AnimatedContent(
+      targetState = modeLabel,
+      transitionSpec = {
+        fadeIn(tween(240)).togetherWith(fadeOut(tween(180)))
+      },
+      label = "modeLabelText",
+    ) { text ->
       Text(
-        text = label,
+        text = text,
         style = MaterialTheme.typography.labelMedium,
         color = accent,
         fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        softWrap = false,
       )
     }
   }
