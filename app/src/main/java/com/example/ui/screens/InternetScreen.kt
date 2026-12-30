@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,9 +24,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -119,6 +124,7 @@ fun InternetScreen(
   var wanSpeed by remember(baseAdv) { mutableStateOf(baseAdv.wanSpeed) }
   var macClone by remember(baseAdv) { mutableStateOf(baseAdv.macClone) }
   var customMac by remember(baseAdv) { mutableStateOf(baseAdv.macCurrentWan) }
+  var wanAdvancedExpanded by remember { mutableStateOf(false) }
 
   var lanIp by remember(baseLan) { mutableStateOf(baseLan.lanIP) }
   var lanMask by remember(baseLan) { mutableStateOf(baseLan.lanMask) }
@@ -455,108 +461,144 @@ fun InternetScreen(
             Text(if (uiState.isSaving) "Applying..." else "Apply WAN Connection", maxLines = 1)
           }
 
-          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-
-          Text("WAN Parameters (MTU, Port Speed & MAC)", style = MaterialTheme.typography.titleSmall)
-
-          Text("MTU", style = MaterialTheme.typography.labelMedium)
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+          Surface(
+            onClick = { wanAdvancedExpanded = !wanAdvancedExpanded },
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            modifier =
+              Modifier.fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("wan_advanced_toggle"),
           ) {
-            listOf("1492", "1480", "1450", "1400").forEach { preset ->
-              FilterChip(
-                selected = mtu == preset,
-                onClick = { mtu = preset },
-                label = { Text(preset, maxLines = 1, softWrap = false) },
-                modifier = Modifier.testTag("wan_mtu_preset_$preset"),
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Tune,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Advanced", style = MaterialTheme.typography.titleSmall)
+              }
+              Icon(
+                imageVector = if (wanAdvancedExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (wanAdvancedExpanded) "Collapse Advanced" else "Expand Advanced",
               )
             }
           }
 
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-              value = mtu,
-              onValueChange = { mtu = it.filter { ch -> ch.isDigit() } },
-              label = { Text("MTU (Manual)") },
-              singleLine = true,
-              textStyle = MonoDataStyle,
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-              modifier = Modifier.weight(1f).testTag("wan_mtu_input"),
-            )
-            Column(modifier = Modifier.weight(1.4f)) {
-              Text("WAN Port Speed", style = MaterialTheme.typography.labelSmall)
+          AnimatedVisibility(visible = wanAdvancedExpanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Text("WAN Parameters (MTU, Port Speed & MAC)", style = MaterialTheme.typography.titleSmall)
+
+              Text("MTU", style = MaterialTheme.typography.labelMedium)
               FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
               ) {
-                listOf("Auto" to "Auto", "100" to "100M", "10" to "10M").forEach { (value, label) ->
+                listOf("1492", "1480", "1450", "1400").forEach { preset ->
                   FilterChip(
-                    selected = wanSpeed.equals(value, ignoreCase = true),
-                    onClick = { wanSpeed = value },
-                    label = { Text(label, maxLines = 1, softWrap = false) },
-                    modifier = Modifier.testTag("wan_speed_${value.lowercase()}"),
+                    selected = mtu == preset,
+                    onClick = { mtu = preset },
+                    label = { Text(preset, maxLines = 1, softWrap = false) },
+                    modifier = Modifier.testTag("wan_mtu_preset_$preset"),
                   )
                 }
               }
-            }
-          }
 
-          Text("MAC Address Clone", style = MaterialTheme.typography.labelMedium)
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            FilterChip(
-              selected = macClone == "default",
-              onClick = {
-                macClone = "default"
-                customMac = baseAdv.macRouter
-              },
-              label = { Text("Default", maxLines = 1, softWrap = false) },
-            )
-            FilterChip(
-              selected = macClone == "clone",
-              onClick = {
-                macClone = "clone"
-                customMac = baseAdv.macHost.ifBlank { baseAdv.macCurrentWan }
-              },
-              label = { Text("Clone Device", maxLines = 1, softWrap = false) },
-            )
-            FilterChip(
-              selected = macClone == "manual",
-              onClick = { macClone = "manual" },
-              label = { Text("Manual", maxLines = 1, softWrap = false) },
-            )
-          }
-
-          OutlinedTextField(
-            value = customMac,
-            onValueChange = { customMac = it },
-            label = { Text("Active WAN MAC") },
-            enabled = macClone == "manual",
-            singleLine = true,
-            textStyle = MonoDataStyle,
-            modifier = Modifier.fillMaxWidth(),
-          )
-
-          Button(
-            onClick = {
-              onSaveWanAdvanced(
-                baseAdv.copy(
-                  wanType = wanType,
-                  wanMTU = mtu,
-                  wanSpeed = wanSpeed,
-                  macClone = macClone,
-                  macCurrentWan = customMac,
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                  value = mtu,
+                  onValueChange = { mtu = it.filter { ch -> ch.isDigit() } },
+                  label = { Text("MTU (Manual)") },
+                  singleLine = true,
+                  textStyle = MonoDataStyle,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier.weight(1f).testTag("wan_mtu_input"),
                 )
+                Column(modifier = Modifier.weight(1.4f)) {
+                  Text("WAN Port Speed", style = MaterialTheme.typography.labelSmall)
+                  FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    listOf("Auto" to "Auto", "100" to "100M", "10" to "10M").forEach { (value, label) ->
+                      FilterChip(
+                        selected = wanSpeed.equals(value, ignoreCase = true),
+                        onClick = { wanSpeed = value },
+                        label = { Text(label, maxLines = 1, softWrap = false) },
+                        modifier = Modifier.testTag("wan_speed_${value.lowercase()}"),
+                      )
+                    }
+                  }
+                }
+              }
+
+              Text("MAC Address Clone", style = MaterialTheme.typography.labelMedium)
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                FilterChip(
+                  selected = macClone == "default",
+                  onClick = {
+                    macClone = "default"
+                    customMac = baseAdv.macRouter
+                  },
+                  label = { Text("Default", maxLines = 1, softWrap = false) },
+                )
+                FilterChip(
+                  selected = macClone == "clone",
+                  onClick = {
+                    macClone = "clone"
+                    customMac = baseAdv.macHost.ifBlank { baseAdv.macCurrentWan }
+                  },
+                  label = { Text("Clone Device", maxLines = 1, softWrap = false) },
+                )
+                FilterChip(
+                  selected = macClone == "manual",
+                  onClick = { macClone = "manual" },
+                  label = { Text("Manual", maxLines = 1, softWrap = false) },
+                )
+              }
+
+              OutlinedTextField(
+                value = customMac,
+                onValueChange = { customMac = it },
+                label = { Text("Active WAN MAC") },
+                enabled = macClone == "manual",
+                singleLine = true,
+                textStyle = MonoDataStyle,
+                modifier = Modifier.fillMaxWidth(),
               )
-            },
-            enabled = !uiState.isSaving,
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("wan_adv_save_button"),
-            shape = RoundedCornerShape(14.dp),
-          ) {
-            Text(if (uiState.isSaving) "Saving..." else "Save WAN Parameters", maxLines = 1)
+
+              Button(
+                onClick = {
+                  onSaveWanAdvanced(
+                    baseAdv.copy(
+                      wanType = wanType,
+                      wanMTU = mtu,
+                      wanSpeed = wanSpeed,
+                      macClone = macClone,
+                      macCurrentWan = customMac,
+                    )
+                  )
+                },
+                enabled = !uiState.isSaving,
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("wan_adv_save_button"),
+                shape = RoundedCornerShape(14.dp),
+              ) {
+                Text(if (uiState.isSaving) "Saving..." else "Save WAN Parameters", maxLines = 1)
+              }
+            }
           }
         }
       }

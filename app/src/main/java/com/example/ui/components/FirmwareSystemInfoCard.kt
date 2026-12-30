@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
@@ -32,6 +34,7 @@ import com.example.BuildConfig
 import com.example.data.model.StatusResponse
 import com.example.data.model.SysToolsResponse
 import com.example.ui.theme.AmberUpload
+import com.example.ui.theme.CyanTelemetry
 import com.example.ui.theme.EmeraldOnline
 import com.example.util.RouterFormatters
 
@@ -103,8 +106,19 @@ fun FirmwareSystemInfoDialog(
       }
     },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+      ) {
         FirmwareSystemInfoRows(status = status, sysTools = sysTools)
+        Spacer(Modifier.height(10.dp))
+        Text(
+          text = "WAN & Gateway Telemetry",
+          style = MaterialTheme.typography.titleSmall,
+          color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(Modifier.height(4.dp))
+        WanGatewayTelemetryRows(status = status)
       }
     },
     confirmButton = {
@@ -171,4 +185,35 @@ private fun FirmwareSystemInfoRows(
   TelemetryKeyValueRow("Time Sync", timeSyncLabel)
   HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
   TelemetryKeyValueRow("HikRouter App", "${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE})")
+}
+
+@Composable
+private fun WanGatewayTelemetryRows(
+  status: StatusResponse?,
+) {
+  val sys = status?.systemInfo
+  val wanAdv = status?.wanAdvCfg
+
+  TelemetryKeyValueRow("WAN IPv4", sys?.statusWanIP.orEmpty().ifBlank { "—" }, valueColor = CyanTelemetry)
+  HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+  TelemetryKeyValueRow("Gateway", sys?.statusWanGateway.orEmpty().ifBlank { "—" })
+  HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+  TelemetryKeyValueRow(
+    "DNS Servers",
+    listOfNotNull(
+        sys?.statusWanDns1?.takeIf { it.isNotBlank() },
+        sys?.statusWanDns2?.takeIf { it.isNotBlank() },
+      )
+      .joinToString(" / ")
+      .ifBlank { "—" },
+  )
+  HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+  TelemetryKeyValueRow("LAN IP", sys?.lanIP ?: "192.168.0.1")
+  HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+  TelemetryKeyValueRow("WAN MAC", sys?.statusWanMAC.orEmpty().ifBlank { "—" })
+  HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+  TelemetryKeyValueRow(
+    "MTU / Link",
+    "${wanAdv?.wanMTUCurrent ?: "1480"} / ${wanAdv?.wanSpeedCurrent ?: "100"} Mbps",
+  )
 }

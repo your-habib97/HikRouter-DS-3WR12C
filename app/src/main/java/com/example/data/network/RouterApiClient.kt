@@ -669,7 +669,7 @@ class RouterApiClient {
         } ?: return null
 
       // Must look like a QoS payload rather than an unrelated error object.
-      if (!root.containsKey("onlineList") && !root.containsKey("macFilter")) {
+      if (!root.containsKey("onlineList") && !root.containsKey("guestList") && !root.containsKey("macFilter")) {
         return null
       }
 
@@ -690,8 +690,8 @@ class RouterApiClient {
           else -> 0L
         }
 
-      val onlineList =
-        (root["onlineList"] as? List<*>)
+      fun parseDeviceList(raw: Any?, defaultAccessType: String): List<OnlineDeviceDto> =
+        (raw as? List<*>)
           ?.mapNotNull { item ->
             val map = item as? Map<*, *> ?: return@mapNotNull null
             OnlineDeviceDto(
@@ -699,7 +699,7 @@ class RouterApiClient {
               qosListRemark = map["qosListRemark"].asText(""),
               qosListIP = map["qosListIP"].asText(""),
               qosListConnectType = map["qosListConnectType"].asText("wifi"),
-              qosListAccessType = map["qosListAccessType"].asText("wifi_2G"),
+              qosListAccessType = map["qosListAccessType"].asText(defaultAccessType),
               qosListMac = map["qosListMac"].asText(""),
               qosListManufacturer = map["qosListManufacturer"].asText("other"),
               qosListDownSpeed = map["qosListDownSpeed"].asText("0.00"),
@@ -711,6 +711,9 @@ class RouterApiClient {
             )
           }
           .orEmpty()
+
+      val onlineList = parseDeviceList(root["onlineList"], defaultAccessType = "wifi_2G")
+      val guestList = parseDeviceList(root["guestList"], defaultAccessType = "wifi_guest_2G")
 
       val macFilterMap = root["macFilter"] as? Map<*, *>
       val macFilter =
@@ -742,6 +745,7 @@ class RouterApiClient {
 
       return QosResponse(
         onlineList = onlineList,
+        guestList = guestList,
         macFilter = macFilter,
         errCode = errCode,
       )

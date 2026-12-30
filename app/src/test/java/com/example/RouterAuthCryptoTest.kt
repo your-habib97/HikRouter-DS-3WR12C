@@ -558,7 +558,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v51",
+        appVersion = "v55",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -582,7 +582,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v51", decoded.appVersion)
+    assertEquals("v55", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 
@@ -913,5 +913,33 @@ class RouterAuthCryptoTest {
     assertEquals("router", com.example.ui.components.normalizeOperatingModeKey("disabled"))
     assertEquals("router", com.example.ui.components.normalizeOperatingModeKey(""))
     assertTrue(com.example.ui.components.MODE_SWITCH_PULSE_DURATION_MS >= 2_000L)
+  }
+
+  @Test
+  fun qosGuestListParsesRealDs3wr12cCapture() {
+    val raw =
+      """{"onlineList":[{"qosListHostname":"OPPO-A3","qosListRemark":"Shila","qosListIP":"192.168.0.199","qosListConnectType":"wifi","qosListAccessType":"wifi_2G","qosListMac":"30:6d:f9:b1:60:a7","qosListManufacturer":"other","qosListDownSpeed":"0.00","qosListUpSpeed":"0.00","qosListDownLimit":"38528.00","qosListUpLimit":"38528.00","qosListAccess":"true","qoslistConnetTime":287}],"guestList":[{"qosListHostname":"realme-C21","qosListIP":"192.168.10.199","qosListMac":"d6:5c:57:97:03:46","qosListManufacturer":"other","qosListDownSpeed":"0.00","qosListUpSpeed":"0.00","qosListConnectType":"wifi","qosListAccessType":"wifi_guest_2G","qoslistConnetTime":543},{"qosListHostname":"android-44e764a839e85716","qosListIP":"192.168.10.200","qosListMac":"9a:d1:a8:75:e3:74","qosListManufacturer":"other","qosListDownSpeed":"701.00","qosListUpSpeed":"21.00","qosListConnectType":"wifi","qosListAccessType":"wifi_guest_2G","qoslistConnetTime":257}]}"""
+
+    val fallback = RouterApiClient.parseQosFallback(raw)
+    assertNotNull(fallback)
+    assertEquals(1, fallback!!.onlineList.size)
+    assertFalse(fallback.onlineList[0].isGuest)
+    assertEquals(2, fallback.guestList.size)
+    assertTrue(fallback.guestList[0].isGuest)
+    assertEquals("realme-C21", fallback.guestList[0].displayName)
+    assertEquals("192.168.10.199", fallback.guestList[0].qosListIP)
+    assertEquals(543L, fallback.guestList[0].qoslistConnectTime)
+    assertEquals("701.00", fallback.guestList[1].qosListDownSpeed)
+    assertEquals("Unlimited", RouterFormatters.formatLimitLabel(fallback.guestList[0].qosListDownLimit))
+
+    val moshi =
+      com.squareup.moshi.Moshi.Builder()
+        .addLast(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+        .build()
+    val parsed =
+      moshi.adapter(com.example.data.model.QosResponse::class.java).fromJson(raw)
+    assertNotNull(parsed)
+    assertEquals(2, parsed!!.guestList.size)
+    assertTrue(parsed.guestList.all { it.isGuest })
   }
 }

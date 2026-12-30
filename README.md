@@ -1,4 +1,4 @@
-# HikRouter (`v51`)
+# HikRouter (`v55`)
 
 Native Android (Kotlin + Jetpack Compose + Material 3) router management app for the **Hikvision DS-3WR12C** (`192.168.0.1`), built to give full mobile control without needing Desktop Mode in a browser.
 
@@ -10,8 +10,8 @@ Includes a companion **Manifest V3 Auto-Login Browser Extension** (`browser-exte
 
 Download the latest APK and browser extension directly from the **[Releases](../../releases)** page:
 
-- **Android App:** `HikRouter-v51-debug.apk`
-- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v51.zip`
+- **Android App:** `HikRouter-v55-debug.apk`
+- **Browser Extension (Mises / Chrome / Brave / Edge):** `hikrouter-auto-login-v55.zip`
 
 > **No Hikvision router on hand?** Install the APK and tap **Preview UI (Demo Snapshot)** on the login screen to explore all 5 tabs, live throughput charts, speed test simulation, and device management with built-in demo data.
 
@@ -48,7 +48,7 @@ Download the latest APK and browser extension directly from the **[Releases](../
   - Live WAN status, uptime, firmware version, and 2 swipeable live throughput animations (Wave & speed-scaled Flow) with smooth rolling speed transitions.
   - One-tap **Router LED Control** (`ON` / `OFF`) and quick reboot.
 - **Connected Devices & QoS**
-  - Filter devices by `All`, `5 GHz`, `2.4 GHz`, `Wired`, or `Blocked` / `Whitelist` (dynamic label matching the router's active MAC Filter mode).
+  - Filter devices by `All`, `5 GHz`, `2.4 GHz`, `Wired`, `Guest` (live `guestList` clients), or `Blocked` / `Whitelist` (dynamic label matching the router's active MAC Filter mode).
   - Switch safely between **Blacklist** (`deny`) and **Whitelist** (`pass`) modes with confirmation dialogs, empty-list protection, and current admin/proxy device (`localhostMAC`) lockout warnings.
   - Add or remove MAC addresses directly in either mode; in **Whitelist** mode, the Client Management access toggle is automatically hidden to match the router firmware.
   - Tap any device card to **expand inline** and edit nicknames, tap the expanded device badge to open a **searchable brand logo picker** (uniform vector badges for phones, popular PC brands, TP-Link/Totolink/Tenda/Cudy routers, ESP32/ESP8266, and generic icons with automatic detection), set symmetric or custom download/upload speed caps in **Kbps or Mbps** (automatically converted to router KB/s units), or manage access right inside the card.
@@ -70,9 +70,9 @@ Download the latest APK and browser extension directly from the **[Releases](../
 
 ## Browser Extension Installation (Mises Browser)
 
-1. Download `hikrouter-auto-login-v51.zip` from **[Releases](../../releases)**.
+1. Download `hikrouter-auto-login-v55.zip` from **[Releases](../../releases)**.
 2. Open **Mises Browser** -> **Menu** -> **Extensions**.
-3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v51.zip`.
+3. Turn on **Developer mode**, tap **+ (from .zip/.crx/.user.js)**, and pick `hikrouter-auto-login-v55.zip`.
 4. Open **HikRouter Auto Login** from Extensions, enter your router admin password once, and tap **Save Password**.
 
 ---

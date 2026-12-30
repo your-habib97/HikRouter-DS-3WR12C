@@ -139,6 +139,9 @@ data class OnlineDeviceDto(
 
   val is5G: Boolean
     get() = qosListAccessType.contains("5G", ignoreCase = true)
+
+  val isGuest: Boolean
+    get() = qosListAccessType.contains("guest", ignoreCase = true)
 }
 
 @JsonClass(generateAdapter = true)
@@ -190,6 +193,7 @@ data class SeenDeviceRecord(
 @JsonClass(generateAdapter = true)
 data class QosResponse(
   val onlineList: List<OnlineDeviceDto> = emptyList(),
+  val guestList: List<OnlineDeviceDto> = emptyList(),
   val macFilter: MacFilterDto? = null,
   val errCode: Int? = null,
 )

@@ -318,9 +318,24 @@ class DemoSnapshotProvider {
       ),
     )
 
+  private val guestDevices =
+    listOf(
+      OnlineDeviceDto(
+        qosListHostname = "Visitor-Phone",
+        qosListIP = "192.168.10.102",
+        qosListConnectType = "wifi",
+        qosListAccessType = "wifi_guest_2G",
+        qosListMac = "d6:5c:57:97:03:46",
+        qosListDownSpeed = "128.00",
+        qosListUpSpeed = "18.00",
+        qoslistConnectTime = 412,
+      )
+    )
+
   fun getQos(): QosResponse {
     return QosResponse(
       onlineList = devices.toList(),
+      guestList = guestDevices,
       macFilter = MacFilterDto(curFilterMode = currentFilterMode, macFilterList = macFilterItems.toList()),
     )
   }

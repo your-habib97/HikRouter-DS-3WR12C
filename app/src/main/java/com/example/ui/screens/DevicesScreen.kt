@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Tablet
 import androidx.compose.material.icons.filled.Tv
@@ -153,6 +154,7 @@ fun DevicesScreen(
             DeviceFilter.WIFI_5G -> !device.isWired && device.is5G && !device.isBlocked
             DeviceFilter.WIFI_2G -> !device.isWired && !device.is5G && !device.isBlocked
             DeviceFilter.WIRED -> device.isWired && !device.isBlocked
+            DeviceFilter.GUEST -> false
             DeviceFilter.BLOCKED -> device.isBlocked
           }
         val matchesSearch =
@@ -162,6 +164,21 @@ fun DevicesScreen(
             device.qosListIP.lowercase().contains(q) ||
             device.qosListMac.lowercase().contains(q)
         matchesFilter && matchesSearch
+      }
+    }
+
+  val filteredGuestDevices =
+    remember(uiState.guestDevices, uiState.deviceSearch, uiState.deviceFilter) {
+      if (uiState.deviceFilter != DeviceFilter.ALL && uiState.deviceFilter != DeviceFilter.GUEST) {
+        return@remember emptyList()
+      }
+      val q = uiState.deviceSearch.trim().lowercase()
+      uiState.guestDevices.filter { device ->
+        q.isEmpty() ||
+          device.displayName.lowercase().contains(q) ||
+          device.qosListHostname.lowercase().contains(q) ||
+          device.qosListIP.lowercase().contains(q) ||
+          device.qosListMac.lowercase().contains(q)
       }
     }
 
@@ -432,8 +449,12 @@ fun DevicesScreen(
       ) {
         DeviceFilter.entries.forEach { filter ->
           val chipLabel =
-            if (filter == DeviceFilter.BLOCKED && isWhitelistMode) "Whitelist"
-            else filter.label
+            when {
+              filter == DeviceFilter.BLOCKED && isWhitelistMode -> "Whitelist"
+              filter == DeviceFilter.GUEST && uiState.guestDevices.isNotEmpty() ->
+                "Guest (${uiState.guestDevices.size})"
+              else -> filter.label
+            }
           FilterChip(
             selected = uiState.deviceFilter == filter,
             onClick = { onFilterChange(filter) },
@@ -450,6 +471,7 @@ fun DevicesScreen(
       uiState.deviceFilter == DeviceFilter.BLOCKED && isWhitelistMode && activeWhitelistItems.isNotEmpty()
     if (
       filteredDevices.isEmpty() &&
+        filteredGuestDevices.isEmpty() &&
         !showBlacklistEntries &&
         !showWhitelistEntries &&
         uiState.deviceFilter != DeviceFilter.BLOCKED
@@ -691,6 +713,34 @@ fun DevicesScreen(
             onSave = { remark, downLimit, upLimit, allow ->
               onSaveDeviceQos(device, remark, downLimit, upLimit, allow)
               expandedDeviceMac = null
+            },
+          )
+        }
+        if (uiState.deviceFilter == DeviceFilter.GUEST && filteredGuestDevices.isNotEmpty()) {
+          item(key = "guest_network_info_banner") {
+            Surface(
+              shape = MaterialTheme.shapes.medium,
+              color = AmberUpload.copy(alpha = 0.12f),
+              border = BorderStroke(1.dp, AmberUpload.copy(alpha = 0.35f)),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = "Guest Wi-Fi clients share the Guest speed limit configured in the Wi-Fi tab.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              )
+            }
+          }
+        }
+        items(filteredGuestDevices, key = { "guest_${it.qosListMac}" }) { guest ->
+          val customIcon =
+            uiState.deviceIcons[guest.qosListMac.trim().lowercase()] ?: DeviceIconType.AUTO
+          GuestDeviceRowCard(
+            device = guest,
+            customIcon = customIcon,
+            onEditIcon = {
+              iconPickerTarget = IconPickerTarget(guest.qosListMac, guest.displayName)
             },
           )
         }
@@ -994,8 +1044,17 @@ private fun DeviceRowCard(
       label = "device_card_elevation",
     )
 
-  val limitText = RouterFormatters.formatLimitLabel(device.qosListDownLimit)
-  val isCapped = !limitText.equals("Unlimited", ignoreCase = true)
+  val downLimitText = RouterFormatters.formatLimitLabel(device.qosListDownLimit)
+  val upLimitText = RouterFormatters.formatLimitLabel(device.qosListUpLimit)
+  val isDownCapped = !downLimitText.equals("Unlimited", ignoreCase = true)
+  val isUpCapped = !upLimitText.equals("Unlimited", ignoreCase = true)
+  val isCapped = isDownCapped || isUpCapped
+  val capBadgeText =
+    when {
+      isDownCapped -> downLimitText
+      isUpCapped -> "↑ $upLimitText"
+      else -> ""
+    }
   val telemetryStyle = MonoDataStyle.copy(fontSize = 11.sp, lineHeight = 14.sp)
 
   Surface(
@@ -1098,7 +1157,7 @@ private fun DeviceRowCard(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f, fill = false),
           ) {
@@ -1134,7 +1193,39 @@ private fun DeviceRowCard(
             }
           }
 
-          Spacer(Modifier.width(8.dp))
+          if (isCapped) {
+            Surface(
+              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+              shape = RoundedCornerShape(6.dp),
+              modifier =
+                Modifier
+                  .padding(horizontal = 6.dp)
+                  .testTag("device_cap_badge_${device.qosListMac}"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Speed,
+                  contentDescription = "Speed limit",
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(11.dp),
+                )
+                Text(
+                  text = capBadgeText,
+                  style = telemetryStyle.copy(fontSize = 10.sp),
+                  color = MaterialTheme.colorScheme.primary,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          } else {
+            Spacer(Modifier.width(8.dp))
+          }
 
           Text(
             text = RouterFormatters.formatUptime(device.qoslistConnectTime),
@@ -1144,19 +1235,6 @@ private fun DeviceRowCard(
             softWrap = false,
           )
         }
-
-        Spacer(Modifier.height(4.dp))
-
-        Text(
-          text = "Cap: $limitText",
-          style = telemetryStyle,
-          color =
-            if (isCapped) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-          maxLines = 1,
-          softWrap = false,
-          overflow = TextOverflow.Ellipsis,
-        )
       }
 
       AnimatedVisibility(
@@ -1564,4 +1642,147 @@ private fun AddMacFilterDialog(
       TextButton(onClick = onDismiss) { Text("Cancel") }
     },
   )
+}
+
+@Composable
+private fun GuestDeviceRowCard(
+  device: OnlineDeviceDto,
+  customIcon: DeviceIconType,
+  onEditIcon: () -> Unit,
+) {
+  val bandLabel = if (device.is5G) "GUEST 5G" else "GUEST 2.4G"
+  val bandColor = AmberUpload
+  val detectedBrand =
+    remember(customIcon, device.qosListHostname, device.qosListRemark, device.qosListMac) {
+      DeviceBrandDetector.resolveBrandOrDevice(
+        customIcon = customIcon,
+        hostname = device.qosListHostname,
+        remark = device.qosListRemark,
+        mac = device.qosListMac,
+      )
+    }
+  val telemetryStyle = MonoDataStyle.copy(fontSize = 11.sp, lineHeight = 14.sp)
+
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("guest_device_card_${device.qosListMac}"),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(width = 1.dp, color = bandColor.copy(alpha = 0.4f)),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box(
+          modifier =
+            Modifier
+              .size(48.dp)
+              .clickable(role = Role.Button, onClick = onEditIcon)
+              .semantics {
+                contentDescription = "Change logo for ${device.displayName}"
+              }
+              .testTag("guest_device_icon_button_${device.qosListMac}"),
+          contentAlignment = Alignment.Center,
+        ) {
+          DeviceBrandBadge(
+            iconType = detectedBrand ?: DeviceIconType.AUTO,
+            size = 42.dp,
+            genericTint = bandColor,
+            fallbackVector = if (detectedBrand == null) Icons.Filled.Smartphone else null,
+            fallbackTint = bandColor,
+          )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              text = device.displayName,
+              style = MaterialTheme.typography.titleSmall,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(8.dp))
+            Surface(
+              color = bandColor.copy(alpha = 0.16f),
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Text(
+                text = bandLabel,
+                style = MonoDataStyle.copy(fontSize = 10.sp),
+                color = bandColor,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+          }
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = "${device.qosListIP} • ${device.qosListMac.uppercase()}",
+            style = telemetryStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      Spacer(Modifier.height(10.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.weight(1f, fill = false),
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              Icons.Filled.ArrowDownward,
+              contentDescription = "Download",
+              tint = CyanTelemetry,
+              modifier = Modifier.size(13.dp),
+            )
+            Spacer(Modifier.width(2.dp))
+            Text(
+              text = RouterFormatters.formatSpeedKbps(device.qosListDownSpeed),
+              style = telemetryStyle,
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              Icons.Filled.ArrowUpward,
+              contentDescription = "Upload",
+              tint = AmberUpload,
+              modifier = Modifier.size(13.dp),
+            )
+            Spacer(Modifier.width(2.dp))
+            Text(
+              text = RouterFormatters.formatSpeedKbps(device.qosListUpSpeed),
+              style = telemetryStyle,
+              maxLines = 1,
+              softWrap = false,
+            )
+          }
+        }
+
+        Spacer(Modifier.width(8.dp))
+
+        Text(
+          text = RouterFormatters.formatUptime(device.qoslistConnectTime),
+          style = telemetryStyle,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          softWrap = false,
+        )
+      }
+    }
+  }
 }

@@ -62,6 +62,7 @@ enum class DeviceFilter(val label: String) {
   WIFI_5G("5 GHz"),
   WIFI_2G("2.4 GHz"),
   WIRED("Wired"),
+  GUEST("Guest"),
   BLOCKED("Blocked"),
 }
 
@@ -87,6 +88,7 @@ data class RouterUiState(
   val peakUpKbps: Float = 0f,
   val speedTest: SpeedTestState = SpeedTestState(),
   val devices: List<OnlineDeviceDto> = emptyList(),
+  val guestDevices: List<OnlineDeviceDto> = emptyList(),
   val macFilter: MacFilterDto? = null,
   val deviceIcons: Map<String, DeviceIconType> = emptyMap(),
   val seenDevices: List<SeenDeviceRecord> = emptyList(),
@@ -439,6 +441,7 @@ class RouterViewModel(
           isLoadingAll = false,
           status = status,
           devices = qos.onlineList,
+          guestDevices = qos.guestList,
           macFilter = qos.macFilter,
           wifi = wifi,
           wan = wan,
@@ -471,6 +474,7 @@ class RouterViewModel(
           _uiState.update {
             it.copy(
               devices = qos.onlineList,
+              guestDevices = qos.guestList,
               macFilter = qos.macFilter,
               apiLogs = repository.currentLogs(),
             )
@@ -525,6 +529,7 @@ class RouterViewModel(
           it.copy(
             isSaving = false,
             devices = qos.onlineList,
+            guestDevices = qos.guestList,
             macFilter = qos.macFilter,
             nat = it.nat?.copy(macFilter = qos.macFilter ?: it.nat.macFilter),
             apiLogs = repository.currentLogs(),
@@ -564,6 +569,7 @@ class RouterViewModel(
           it.copy(
             isSaving = false,
             devices = qos.onlineList,
+            guestDevices = qos.guestList,
             macFilter = qos.macFilter,
             nat = it.nat?.copy(macFilter = qos.macFilter ?: it.nat.macFilter),
             apiLogs = repository.currentLogs(),
@@ -617,6 +623,7 @@ class RouterViewModel(
             isSaving = false,
             nat = latestNat,
             devices = latestQos?.onlineList ?: it.devices,
+            guestDevices = latestQos?.guestList ?: it.guestDevices,
             macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
             apiLogs = repository.currentLogs(),
           )
@@ -672,6 +679,7 @@ class RouterViewModel(
             isSaving = false,
             nat = latestNat,
             devices = latestQos?.onlineList ?: it.devices,
+            guestDevices = latestQos?.guestList ?: it.guestDevices,
             macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
             apiLogs = repository.currentLogs(),
           )
@@ -712,6 +720,7 @@ class RouterViewModel(
             isSaving = false,
             nat = latestNat,
             devices = latestQos?.onlineList ?: it.devices,
+            guestDevices = latestQos?.guestList ?: it.guestDevices,
             macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
             apiLogs = repository.currentLogs(),
           )
@@ -753,6 +762,7 @@ class RouterViewModel(
             isSaving = false,
             nat = latestNat,
             devices = latestQos?.onlineList ?: it.devices,
+            guestDevices = latestQos?.guestList ?: it.guestDevices,
             macFilter = latestQos?.macFilter ?: latestNat.macFilter ?: it.macFilter,
             apiLogs = repository.currentLogs(),
           )
@@ -1515,7 +1525,11 @@ class RouterViewModel(
               }
               val qos = repository.fetchQos()
               _uiState.update {
-                it.copy(devices = qos.onlineList, macFilter = qos.macFilter)
+                it.copy(
+                  devices = qos.onlineList,
+                  guestDevices = qos.guestList,
+                  macFilter = qos.macFilter,
+                )
               }
               processSeenAndAlerts(qos)
             }
