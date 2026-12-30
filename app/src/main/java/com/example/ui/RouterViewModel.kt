@@ -63,6 +63,7 @@ enum class DeviceFilter(val label: String) {
   WIFI_2G("2.4 GHz"),
   WIRED("Wired"),
   GUEST("Guest"),
+  RECENT("Recent"),
   BLOCKED("Blocked"),
 }
 
@@ -1547,6 +1548,7 @@ class RouterViewModel(
     preferences.mergeSeenDevices(
       onlineList = qos.onlineList,
       filterList = qos.macFilter?.macFilterList.orEmpty(),
+      guestList = qos.guestList,
     )
   }
 

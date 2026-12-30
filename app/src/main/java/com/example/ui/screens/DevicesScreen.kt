@@ -155,6 +155,7 @@ fun DevicesScreen(
             DeviceFilter.WIFI_2G -> !device.isWired && !device.is5G && !device.isBlocked
             DeviceFilter.WIRED -> device.isWired && !device.isBlocked
             DeviceFilter.GUEST -> false
+            DeviceFilter.RECENT -> false
             DeviceFilter.BLOCKED -> device.isBlocked
           }
         val matchesSearch =
@@ -180,6 +181,35 @@ fun DevicesScreen(
           device.qosListIP.lowercase().contains(q) ||
           device.qosListMac.lowercase().contains(q)
       }
+    }
+
+  val onlineGuestMacSet =
+    remember(uiState.guestDevices) {
+      uiState.guestDevices.map { it.qosListMac.trim().lowercase() }.toSet()
+    }
+
+  val filteredRecentDevices =
+    remember(
+      uiState.seenDevices,
+      onlineMacSet,
+      onlineGuestMacSet,
+      uiState.deviceSearch,
+      uiState.deviceFilter,
+    ) {
+      if (uiState.deviceFilter != DeviceFilter.RECENT) return@remember emptyList()
+      val q = uiState.deviceSearch.trim().lowercase()
+      uiState.seenDevices
+        .filter { record ->
+          val isCurrentlyActive =
+            record.normalizedMac in onlineMacSet || record.normalizedMac in onlineGuestMacSet
+          if (isCurrentlyActive) return@filter false
+          q.isEmpty() ||
+            record.displayName.lowercase().contains(q) ||
+            record.hostname.lowercase().contains(q) ||
+            record.lastIp.lowercase().contains(q) ||
+            record.mac.lowercase().contains(q)
+        }
+        .sortedByDescending { it.lastSeenMs }
     }
 
   val allBlacklistItems =
@@ -472,6 +502,7 @@ fun DevicesScreen(
     if (
       filteredDevices.isEmpty() &&
         filteredGuestDevices.isEmpty() &&
+        filteredRecentDevices.isEmpty() &&
         !showBlacklistEntries &&
         !showWhitelistEntries &&
         uiState.deviceFilter != DeviceFilter.BLOCKED
@@ -488,13 +519,17 @@ fun DevicesScreen(
           modifier = Modifier.size(48.dp),
         )
         Spacer(Modifier.height(10.dp))
+        val isRecentEmpty =
+          uiState.deviceFilter == DeviceFilter.RECENT && uiState.deviceSearch.isBlank()
         Text(
-          text = "No matching devices",
+          text = if (isRecentEmpty) "No offline recent devices" else "No matching devices",
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-          text = "Try clearing the filter or tap refresh.",
+          text =
+            if (isRecentEmpty) "Disconnected devices seen earlier will appear here."
+            else "Try clearing the filter or tap refresh.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -743,6 +778,33 @@ fun DevicesScreen(
               iconPickerTarget = IconPickerTarget(guest.qosListMac, guest.displayName)
             },
           )
+        }
+        if (uiState.deviceFilter == DeviceFilter.RECENT && filteredRecentDevices.isNotEmpty()) {
+          item(key = "recent_devices_info_banner") {
+            Surface(
+              shape = MaterialTheme.shapes.medium,
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = "Offline history: ${filteredRecentDevices.size} device(s)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              )
+            }
+          }
+          items(filteredRecentDevices, key = { "recent_${it.normalizedMac}" }) { record ->
+            val customIcon = uiState.deviceIcons[record.normalizedMac] ?: DeviceIconType.AUTO
+            RecentDeviceRowCard(
+              record = record,
+              customIcon = customIcon,
+              onEditIcon = {
+                iconPickerTarget = IconPickerTarget(record.mac, record.displayName)
+              },
+            )
+          }
         }
       }
     }
@@ -1777,6 +1839,139 @@ private fun GuestDeviceRowCard(
 
         Text(
           text = RouterFormatters.formatUptime(device.qoslistConnectTime),
+          style = telemetryStyle,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          softWrap = false,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun RecentDeviceRowCard(
+  record: SeenDeviceRecord,
+  customIcon: DeviceIconType,
+  onEditIcon: () -> Unit,
+) {
+  val isGuestRecord = record.accessType.contains("guest", ignoreCase = true)
+  val isWired =
+    record.connectType.equals("wires", ignoreCase = true) ||
+      record.connectType.equals("wired", ignoreCase = true)
+  val is5G = record.accessType.contains("5G", ignoreCase = true)
+
+  val statusColor = MaterialTheme.colorScheme.onSurfaceVariant
+  val connectionLabel =
+    when {
+      isGuestRecord && is5G -> "Guest 5G"
+      isGuestRecord -> "Guest 2.4G"
+      isWired -> "LAN"
+      is5G -> "5G Wi-Fi"
+      else -> "2.4G Wi-Fi"
+    }
+  val detectedBrand =
+    remember(customIcon, record.hostname, record.remark, record.mac) {
+      DeviceBrandDetector.resolveBrandOrDevice(
+        customIcon = customIcon,
+        hostname = record.hostname,
+        remark = record.remark,
+        mac = record.mac,
+      )
+    }
+  val telemetryStyle = MonoDataStyle.copy(fontSize = 11.sp, lineHeight = 14.sp)
+  val lastSeenText = RouterFormatters.formatLastSeenLabel(record.lastSeenMs, isOnline = false)
+  val subtitle =
+    if (record.lastIp.isNotBlank()) "${record.lastIp} • ${record.mac.uppercase()}"
+    else record.mac.uppercase()
+
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("recent_device_card_${record.normalizedMac}"),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surface,
+    border =
+      BorderStroke(
+        width = 1.dp,
+        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+      ),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box(
+          modifier =
+            Modifier
+              .size(48.dp)
+              .clickable(role = Role.Button, onClick = onEditIcon)
+              .semantics {
+                contentDescription = "Change logo for ${record.displayName}"
+              }
+              .testTag("recent_device_icon_button_${record.normalizedMac}"),
+          contentAlignment = Alignment.Center,
+        ) {
+          DeviceBrandBadge(
+            iconType = detectedBrand ?: DeviceIconType.AUTO,
+            size = 42.dp,
+            genericTint = statusColor,
+            fallbackVector = if (detectedBrand == null) Icons.Filled.Smartphone else null,
+            fallbackTint = statusColor,
+          )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              text = record.displayName,
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(8.dp))
+            Surface(
+              color = statusColor.copy(alpha = 0.14f),
+              shape = RoundedCornerShape(6.dp),
+            ) {
+              Text(
+                text = "OFFLINE",
+                style = MonoDataStyle.copy(fontSize = 10.sp),
+                color = statusColor,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+              )
+            }
+          }
+          Spacer(Modifier.height(2.dp))
+          Text(
+            text = subtitle,
+            style = telemetryStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      Spacer(Modifier.height(8.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = connectionLabel,
+          style = telemetryStyle,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          softWrap = false,
+        )
+        Text(
+          text = lastSeenText,
           style = telemetryStyle,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,

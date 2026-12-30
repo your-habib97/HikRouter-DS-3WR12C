@@ -558,7 +558,7 @@ class RouterAuthCryptoTest {
   fun routerConfigBackupCodecRoundTripAndValidation() {
     val backup =
       RouterConfigBackupCodec.buildBackup(
-        appVersion = "v55",
+        appVersion = "v57",
         gatewayUrl = "http://192.168.0.1",
         status = null,
         wifi = null,
@@ -582,7 +582,7 @@ class RouterAuthCryptoTest {
     val encoded = RouterConfigBackupCodec.encode(backup)
     assertTrue(encoded.contains("hikrouter-cfg"))
     val decoded = RouterConfigBackupCodec.decode(encoded).getOrThrow()
-    assertEquals("v55", decoded.appVersion)
+    assertEquals("v57", decoded.appVersion)
     assertEquals(1, decoded.nat?.staticIPList?.size)
     assertEquals(mapOf("e4:b5:03:09:0a:d3" to "phone"), decoded.deviceIcons)
 
@@ -941,5 +941,16 @@ class RouterAuthCryptoTest {
     assertNotNull(parsed)
     assertEquals(2, parsed!!.guestList.size)
     assertTrue(parsed.guestList.all { it.isGuest })
+  }
+
+  @Test
+  fun formatLastSeenLabelHandlesOnlineAndRelativeAges() {
+    val now = 1_700_000_000_000L
+    assertEquals("Active now", RouterFormatters.formatLastSeenLabel(now - 300_000L, isOnline = true, nowMs = now))
+    assertEquals("Seen earlier", RouterFormatters.formatLastSeenLabel(0L, isOnline = false, nowMs = now))
+    assertEquals("Just now", RouterFormatters.formatLastSeenLabel(now - 15_000L, isOnline = false, nowMs = now))
+    assertEquals("12m ago", RouterFormatters.formatLastSeenLabel(now - 12 * 60_000L, isOnline = false, nowMs = now))
+    assertEquals("3h ago", RouterFormatters.formatLastSeenLabel(now - 3 * 3_600_000L, isOnline = false, nowMs = now))
+    assertEquals("2d ago", RouterFormatters.formatLastSeenLabel(now - 2 * 86_400_000L, isOnline = false, nowMs = now))
   }
 }

@@ -56,6 +56,23 @@ object RouterFormatters {
     }.trim()
   }
 
+  fun formatLastSeenLabel(
+    lastSeenMs: Long,
+    isOnline: Boolean,
+    nowMs: Long = System.currentTimeMillis(),
+  ): String {
+    if (isOnline) return "Active now"
+    if (lastSeenMs <= 0L) return "Seen earlier"
+    val diffSec = ((nowMs - lastSeenMs).coerceAtLeast(0L)) / 1000L
+    return when {
+      diffSec < 60L -> "Just now"
+      diffSec < 3600L -> "${diffSec / 60L}m ago"
+      diffSec < 86400L -> "${diffSec / 3600L}h ago"
+      diffSec < 604800L -> "${diffSec / 86400L}d ago"
+      else -> SimpleDateFormat("MMM d", Locale.US).format(Date(lastSeenMs))
+    }
+  }
+
   fun isWanOnline(wanConnectStatus: String, internetState: String?, wanIp: String?): Boolean {
     if (!wanIp.isNullOrBlank() && wanIp != "0.0.0.0") {
       if (internetState.equals("true", ignoreCase = true)) return true

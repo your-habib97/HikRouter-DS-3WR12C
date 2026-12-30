@@ -180,6 +180,7 @@ class RouterPreferences(private val context: Context) {
   suspend fun mergeSeenDevices(
     onlineList: List<OnlineDeviceDto>,
     filterList: List<MacFilterItemDto>,
+    guestList: List<OnlineDeviceDto> = emptyList(),
   ) {
     val now = System.currentTimeMillis()
     context.routerDataStore.edit { prefs ->
@@ -203,6 +204,26 @@ class RouterPreferences(private val context: Context) {
               lastIp = device.qosListIP.ifBlank { prev?.lastIp.orEmpty() },
               accessType = device.qosListAccessType.ifBlank { prev?.accessType ?: "wifi_2G" },
               connectType = device.qosListConnectType.ifBlank { prev?.connectType ?: "wifi" },
+              firstSeenMs = prev?.firstSeenMs?.takeIf { it > 0L } ?: now,
+              lastSeenMs = now,
+              isTrusted = prev?.isTrusted ?: false,
+              alertedAtMs = prev?.alertedAtMs ?: 0L,
+            )
+        }
+      }
+
+      guestList.forEach { device ->
+        val norm = device.qosListMac.trim().lowercase()
+        if (norm.isNotBlank()) {
+          val prev = byMac[norm]
+          byMac[norm] =
+            SeenDeviceRecord(
+              mac = device.qosListMac.trim(),
+              hostname = device.qosListHostname.ifBlank { prev?.hostname.orEmpty() },
+              remark = device.qosListRemark.ifBlank { prev?.remark.orEmpty() },
+              lastIp = device.qosListIP.ifBlank { prev?.lastIp.orEmpty() },
+              accessType = device.qosListAccessType.ifBlank { "wifi_guest_2G" },
+              connectType = device.qosListConnectType.ifBlank { "wifi" },
               firstSeenMs = prev?.firstSeenMs?.takeIf { it > 0L } ?: now,
               lastSeenMs = now,
               isTrusted = prev?.isTrusted ?: false,
